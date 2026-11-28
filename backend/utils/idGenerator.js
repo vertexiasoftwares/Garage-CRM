@@ -24,31 +24,35 @@ const modelMap = {
   transaction: { model: 'Transaction', field: 'transactionId' },
 };
 
-const generateId = async (name, prefix, padLength = 3) => {
+const generateId = async (name, prefix, padLength = 5) => {
   const mapping = modelMap[name];
 
-  let counter = await Counter.findById(name);
-  if (!counter) {
-    let maxSeq = 0;
-    if (mapping && mongoose.models[mapping.model]) {
-      const records = await mongoose.models[mapping.model].find({}, mapping.field).lean();
-      for (const rec of records) {
-        const val = rec[mapping.field];
-        if (typeof val === 'string') {
-          const match = val.match(/\d+$/);
-          if (match) {
-            const num = parseInt(match[0], 10);
-            if (num > maxSeq) maxSeq = num;
-          }
+  let maxSeq = 0;
+  if (mapping && mongoose.models[mapping.model]) {
+    const records = await mongoose.models[mapping.model].find({}, mapping.field).lean();
+    for (const rec of records) {
+      const val = rec[mapping.field];
+      if (typeof val === 'string') {
+        const match = val.match(/\d+$/);
+        if (match) {
+          const num = parseInt(match[0], 10);
+          if (num > maxSeq) maxSeq = num;
         }
       }
     }
-    counter = await Counter.findByIdAndUpdate(
-      name,
-      { $set: { seq: maxSeq } },
-      { returnDocument: 'after', upsert: true }
-    );
   }
+
+  const counter = await Counter.findById(name);
+  if (counter && counter.seq > maxSeq) {
+    maxSeq = counter.seq;
+  }
+
+  // Ensure counter in database is at least the highest existing sequence
+  await Counter.findByIdAndUpdate(
+    name,
+    { $set: { seq: maxSeq } },
+    { upsert: true }
+  );
 
   while (true) {
     const updated = await Counter.findByIdAndUpdate(
@@ -86,6 +90,11 @@ const peekNextId = async (name, prefix, padLength = 5) => {
         }
       }
     }
+  }
+  if (counter && maxSeq > counter.seq) {
+    try {
+      await Counter.findByIdAndUpdate(name, { $set: { seq: maxSeq } });
+    } catch (_) {}
   }
   return `${prefix}-${String(maxSeq + 1).padStart(padLength, '0')}`;
 };

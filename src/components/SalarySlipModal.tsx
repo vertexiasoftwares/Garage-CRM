@@ -18,6 +18,16 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
   onClose,
   slip,
 }) => {
+  // Always call all hooks unconditionally at top level (React Rules of Hooks)
+  const docSettings = React.useMemo(() => {
+    try {
+      const saved = localStorage.getItem("garage_crm_settings_v1");
+      return saved ? JSON.parse(saved) : null;
+    } catch (_) {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     if (!isOpen || !slip) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -36,17 +46,21 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
     window.print();
   };
 
-  const docSettings = React.useMemo(() => {
-    try {
-      const saved = localStorage.getItem("garage_crm_settings_v1");
-      return saved ? JSON.parse(saved) : null;
-    } catch (_) {
-      return null;
-    }
-  }, []);
+  const currencyCode = (docSettings?.currency && docSettings.currency !== "USD") ? docSettings.currency : "QAR";
+  const money = (val: any) => {
+    const num = typeof val === "number" ? val : parseFloat(val);
+    const safeNum = isNaN(num) ? 0 : num;
+    return `${currencyCode} ${safeNum.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
 
-  const currencyCode = docSettings?.currency || "USD";
-  const money = (val: number) => `${currencyCode} ${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const safeMonth = slip.month || "Unknown";
+  const safeSlipNo = slip.slipNo || `SLIP-${safeMonth.replace(/\s+/g, "")}-01`;
+  const safeBaseSalary = Number(slip.baseSalary || 0);
+  const safeBonus = Number(slip.bonus || 0);
+  const safeDeductions = Number(slip.deductions || 0);
+  const safeNetSalary = Number(
+    slip.netSalary != null ? slip.netSalary : Math.max(0, safeBaseSalary + safeBonus - safeDeductions)
+  );
 
   return createPortal(
     <div
@@ -80,8 +94,8 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
           flexShrink: 0,
           background: "#ffffff",
           borderRadius: "14px",
-          width: "min(650px, 92vw)",
-          maxWidth: "min(650px, 92vw)",
+          width: "min(760px, 94vw)",
+          maxWidth: "min(760px, 94vw)",
           maxHeight: "92vh",
           display: "flex",
           flexDirection: "column",
@@ -172,12 +186,15 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
         <div
           id="printable-salary-slip"
           style={{
-            padding: "24px 28px",
+            padding: "20px 24px",
             overflowY: "auto",
+            overflowX: "hidden",
             display: "flex",
             flexDirection: "column",
-            gap: "20px",
+            gap: "18px",
             background: "#ffffff",
+            boxSizing: "border-box",
+            width: "100%",
           }}
         >
           {/* Workshop Header */}
@@ -249,10 +266,10 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                   marginTop: "2px",
                 }}
               >
-                {slip.slipNo || `SLIP-${slip.month.replace(" ", "")}-01`}
+                {safeSlipNo}
               </div>
               <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
-                Month: <strong>{slip.month}</strong>
+                Month: <strong>{safeMonth}</strong>
               </div>
             </div>
           </div>
@@ -273,26 +290,26 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#64748b" }}>Technician Name:</span>
-                <strong style={{ color: "#0f172a" }}>{slip.mechanicName}</strong>
+                <strong style={{ color: "#0f172a" }}>{slip.mechanicName || "Technician"}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#64748b" }}>Specialty / Role:</span>
-                <strong style={{ color: "#0f172a" }}>{slip.role}</strong>
+                <strong style={{ color: "#0f172a" }}>{slip.role || "Specialist"}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#64748b" }}>Technician ID:</span>
-                <strong style={{ color: "#0f172a" }}>{slip.mechanicId}</strong>
+                <strong style={{ color: "#0f172a" }}>{slip.mechanicId || "—"}</strong>
               </div>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#64748b" }}>Payment Date:</span>
-                <strong style={{ color: "#0f172a" }}>{slip.paymentDate}</strong>
+                <strong style={{ color: "#0f172a" }}>{slip.paymentDate || "—"}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#64748b" }}>Payment Mode:</span>
-                <strong style={{ color: "#0f172a" }}>{slip.paymentMethod}</strong>
+                <strong style={{ color: "#0f172a" }}>{slip.paymentMethod || "Cash"}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#64748b" }}>Transaction Ref:</span>
@@ -302,10 +319,11 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
           </div>
 
           {/* Detailed Itemized Earnings & Deductions */}
-          <div>
+          <div style={{ width: "100%", overflowX: "hidden" }}>
             <table
               style={{
                 width: "100%",
+                tableLayout: "fixed",
                 borderCollapse: "collapse",
                 fontSize: "12.5px",
                 border: "1px solid #cbd5e1",
@@ -313,54 +331,58 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
             >
               <thead>
                 <tr style={{ background: "#0f172a", color: "#ffffff" }}>
-                  <th style={{ padding: "8px 12px", textAlign: "left", fontWeight: 600 }}>Description</th>
-                  <th style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600 }}>Earnings (QAR)</th>
-                  <th style={{ padding: "8px 12px", textAlign: "right", fontWeight: 600 }}>Deductions (QAR)</th>
+                  <th style={{ width: "46%", padding: "9px 12px", textAlign: "left", fontWeight: 600 }}>Description</th>
+                  <th style={{ width: "27%", padding: "9px 12px", textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>
+                    Earnings ({currencyCode})
+                  </th>
+                  <th style={{ width: "27%", padding: "9px 12px", textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>
+                    Deductions ({currencyCode})
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
-                  <td style={{ padding: "10px 12px", color: "#1e293b" }}>Basic Monthly Salary</td>
-                  <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>
-                    {money(slip.baseSalary)}
+                  <td style={{ padding: "9px 12px", color: "#1e293b", wordBreak: "break-word" }}>Basic Monthly Salary</td>
+                  <td style={{ padding: "9px 12px", textAlign: "right", fontWeight: 600, color: "#0f172a", whiteSpace: "nowrap" }}>
+                    {money(safeBaseSalary)}
                   </td>
-                  <td style={{ padding: "10px 12px", textAlign: "right", color: "#94a3b8" }}>—</td>
+                  <td style={{ padding: "9px 12px", textAlign: "right", color: "#94a3b8" }}>—</td>
                 </tr>
 
-                {slip.bonus > 0 && (
+                {safeBonus > 0 && (
                   <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
-                    <td style={{ padding: "10px 12px", color: "#1e293b" }}>
+                    <td style={{ padding: "9px 12px", color: "#1e293b", wordBreak: "break-word" }}>
                       Overtime & Performance Incentive
                     </td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, color: "#16a34a" }}>
-                      + {money(slip.bonus)}
+                    <td style={{ padding: "9px 12px", textAlign: "right", fontWeight: 600, color: "#16a34a", whiteSpace: "nowrap" }}>
+                      + {money(safeBonus)}
                     </td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", color: "#94a3b8" }}>—</td>
+                    <td style={{ padding: "9px 12px", textAlign: "right", color: "#94a3b8" }}>—</td>
                   </tr>
                 )}
 
-                {slip.deductions > 0 && (
+                {safeDeductions > 0 && (
                   <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
-                    <td style={{ padding: "10px 12px", color: "#1e293b" }}>
+                    <td style={{ padding: "9px 12px", color: "#1e293b", wordBreak: "break-word" }}>
                       Absence / Advance Deductions
                     </td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", color: "#94a3b8" }}>—</td>
-                    <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 600, color: "#dc2626" }}>
-                      - {money(slip.deductions)}
+                    <td style={{ padding: "9px 12px", textAlign: "right", color: "#94a3b8" }}>—</td>
+                    <td style={{ padding: "9px 12px", textAlign: "right", fontWeight: 600, color: "#dc2626", whiteSpace: "nowrap" }}>
+                      - {money(safeDeductions)}
                     </td>
                   </tr>
                 )}
 
                 {/* Subtotals & Net Pay */}
                 <tr style={{ background: "#f8fafc", borderTop: "2px solid #cbd5e1" }}>
-                  <td style={{ padding: "10px 12px", fontWeight: 700, color: "#0f172a" }}>
+                  <td style={{ padding: "9px 12px", fontWeight: 700, color: "#0f172a" }}>
                     Gross Total / Deductions
                   </td>
-                  <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700, color: "#0f172a" }}>
-                    {money(Number(slip.baseSalary) + Number(slip.bonus))}
+                  <td style={{ padding: "9px 12px", textAlign: "right", fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap" }}>
+                    {money(safeBaseSalary + safeBonus)}
                   </td>
-                  <td style={{ padding: "10px 12px", textAlign: "right", fontWeight: 700, color: "#dc2626" }}>
-                    {money(slip.deductions)}
+                  <td style={{ padding: "9px 12px", textAlign: "right", fontWeight: 700, color: "#dc2626", whiteSpace: "nowrap" }}>
+                    {money(safeDeductions)}
                   </td>
                 </tr>
 
@@ -368,10 +390,11 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                 <tr style={{ background: "#fff7ed", borderTop: "1.5px solid #fdba74" }}>
                   <td
                     style={{
-                      padding: "12px",
-                      fontSize: "14px",
+                      padding: "11px 12px",
+                      fontSize: "13.5px",
                       fontWeight: 800,
                       color: "#ea580c",
+                      letterSpacing: "0.2px",
                     }}
                   >
                     NET SALARY DISBURSED
@@ -379,14 +402,15 @@ export const SalarySlipModal: React.FC<SalarySlipModalProps> = ({
                   <td
                     colSpan={2}
                     style={{
-                      padding: "12px",
+                      padding: "11px 12px",
                       textAlign: "right",
-                      fontSize: "16px",
+                      fontSize: "15.5px",
                       fontWeight: 800,
                       color: "#ea580c",
+                      whiteSpace: "nowrap",
                     }}
                   >
-                    {money(slip.netSalary)}
+                    {money(safeNetSalary)}
                   </td>
                 </tr>
               </tbody>

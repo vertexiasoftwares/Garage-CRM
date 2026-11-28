@@ -61,6 +61,10 @@ const targets = [
   path.resolve(__dirname, '../installer/app.ico'),
   path.resolve(__dirname, '../app.ico'),
   path.resolve(__dirname, '../public/favicon.ico'),
+  path.resolve(__dirname, '../public/app.ico'),
+  path.resolve(__dirname, '../desktop-release/win-unpacked/resources/app/app.ico'),
+  path.resolve(__dirname, '../desktop-release/win-unpacked/resources/app/public/favicon.ico'),
+  path.resolve(__dirname, '../desktop-release/win-unpacked/resources/app/public/app.ico'),
 ];
 
 targets.forEach((dest) => {

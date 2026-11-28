@@ -324,7 +324,19 @@ function Invoices(props: { notify: (message: string) => void; onCreate?: (initia
           </div>
           <div className="invoice-table-scroll">
             <table className="invoice-management-table">
-              <thead><tr><th>#</th><th>Invoice No.</th><th>Customer</th><th>Vehicle</th><th>Related To / Service Type</th><th>Status</th><th>Created Date</th><th>Total ({currencyCode})</th><th>Actions</th></tr></thead>
+              <thead>
+                <tr>
+                  <th style={{ width: "35px" }}>#</th>
+                  <th style={{ width: "115px" }}>Invoice No.</th>
+                  <th style={{ width: "130px" }}>Customer</th>
+                  <th style={{ width: "185px", minWidth: "165px" }}>Vehicle</th>
+                  <th style={{ width: "175px", minWidth: "150px" }}>Related To / Service Type</th>
+                  <th style={{ width: "105px" }}>Status</th>
+                  <th style={{ width: "110px" }}>Created Date</th>
+                  <th style={{ width: "115px", textAlign: "right" }}>Total ({currencyCode})</th>
+                  <th style={{ width: "135px" }}>Actions</th>
+                </tr>
+              </thead>
               <tbody>
                 {pageInvoices.map((invoice, index) => {
                   const isParts = invoice.type === 'Parts' || invoice.service?.toLowerCase().includes('part') || invoice.workOrder === 'POS';
@@ -332,12 +344,23 @@ function Invoices(props: { notify: (message: string) => void; onCreate?: (initia
                     <tr key={invoice.id} className={selectedInvoice?.id === invoice.id ? "selected" : ""} onClick={() => setSelectedId(invoice.id)}>
                       <td>{(currentPage - 1) * 10 + index + 1}</td>
                       <td><button className="invoice-id-link" onClick={(event) => { event.stopPropagation(); setSelectedId(invoice.id); }}>{invoice.id}</button></td>
-                      <td>{invoice.customer}</td>
-                      <td><span className="invoice-vehicle-cell"><CarFront size={25} /><span>{invoice.vehicle}<small>{invoice.year} · {invoice.plate}</small></span></span></td>
-                      <td>{invoice.service}<small className="invoice-muted-line">{isParts ? 'Counter Parts Sale' : `Work Order #${invoice.workOrder}`}</small></td>
+                      <td><strong>{invoice.customer}</strong></td>
+                      <td>
+                        <span className="invoice-vehicle-cell">
+                          <CarFront size={22} />
+                          <span>
+                            <strong>{invoice.vehicle}</strong>
+                            <small>{invoice.year} · {invoice.plate}</small>
+                          </span>
+                        </span>
+                      </td>
+                      <td style={{ minWidth: "150px", maxWidth: "210px", wordBreak: "break-word", lineHeight: 1.35 }}>
+                        <span style={{ fontWeight: 600, color: "#1e293b", display: "block" }}>{invoice.service}</span>
+                        <small className="invoice-muted-line">{isParts ? 'Counter Parts Sale' : `Work Order #${invoice.workOrder}`}</small>
+                      </td>
                       <td><span className={`invoice-status-badge ${statusClass[invoice.status] || 'pending'}`}>{invoice.status}</span></td>
                       <td>{invoice.date}</td>
-                      <td className="invoice-amount">{money(invoice.amount)}</td>
+                      <td className="invoice-amount" style={{ textAlign: "right" }}>{money(invoice.amount)}</td>
                       <td>
                         <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
                           <button
@@ -425,35 +448,19 @@ function Invoices(props: { notify: (message: string) => void; onCreate?: (initia
             <article className="intake-preview-paper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 4px rgba(0,0,0,0.03)", padding: "14px" }}>
               <header className="intake-paper-header" style={{ alignItems: "flex-start", paddingTop: "0px", paddingBottom: "12px", borderBottom: "2px solid #0f172a" }}>
                 <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                  {docSettings?.showLogoOnPrint !== false && (
                     <img
                       src={
-                        docSettings.logoUrl.startsWith("data:")
+                        (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                           ? docSettings.logoUrl
-                          : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                          : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                       }
                       alt="Company Logo"
-                      style={{ height: "46px", width: "auto", objectFit: "contain", display: "block" }}
+                      style={{ height: "46px", width: "46px", objectFit: "contain", display: "block", borderRadius: "8px" }}
                       onError={(e) => {
-                        (e.target as HTMLElement).style.display = "none";
+                        (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                       }}
                     />
-                  ) : (
-                    <div style={{
-                      width: "42px",
-                      height: "42px",
-                      borderRadius: "8px",
-                      background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                      color: "#f97316",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 900,
-                      fontSize: "16px",
-                      border: "1px solid #334155"
-                    }}>
-                      {((docSettings?.garageName || "GC").substring(0, 2)).toUpperCase()}
-                    </div>
                   )}
                   <div>
                     <strong style={{ fontSize: "14px", fontWeight: 800, color: "#0f172a", display: "block", lineHeight: 1.2 }}>
@@ -568,7 +575,7 @@ function Invoices(props: { notify: (message: string) => void; onCreate?: (initia
               <section className="intake-paper-notes" style={{ padding: "6px 0", borderBottom: "1px solid #f1f5f9" }}>
                 <h3 style={{ margin: "0 0 4px", fontSize: "9.5px", fontWeight: 700, color: "#475569" }}>Invoice Notes</h3>
                 <p style={{ margin: 0, fontSize: "9px", color: "#64748b", lineHeight: 1.4 }}>• Payment status: {selectedInvoice.status}. Payment terms: Due in 7 days.</p>
-                <p style={{ margin: "2px 0 0", fontSize: "9px", color: "#64748b", lineHeight: 1.4 }}>• Warranty valid for 30 days or 1,000 km from service date.</p>
+                <p style={{ margin: "2px 0 0", fontSize: "11.5px", color: "#64748b", lineHeight: 1.45, whiteSpace: "pre-line" }}>• {docSettings?.invoiceFooterNotes || "Warranty valid for 30 days or 1,000 km from service date."}</p>
                 {selectedInvoice.advisor && <p style={{ margin: "2px 0 0", fontSize: "9px", color: "#64748b", lineHeight: 1.4 }}>• Service Advisor: {selectedInvoice.advisor}</p>}
               </section>
 
@@ -750,35 +757,19 @@ function Invoices(props: { notify: (message: string) => void; onCreate?: (initia
             {/* Tax Invoice Document Header */}
             <div className="tax-invoice-header">
               <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
-                      docSettings.logoUrl.startsWith("data:")
+                      (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                         ? docSettings.logoUrl
-                        : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                        : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
                     alt="Company Logo"
-                    style={{ height: "46px", width: "auto", objectFit: "contain" }}
+                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
                     onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
+                      (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
-                ) : (
-                  <div style={{
-                    width: "44px",
-                    height: "44px",
-                    borderRadius: "8px",
-                    background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                    color: "#f97316",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 900,
-                    fontSize: "18px",
-                    border: "1px solid #334155"
-                  }}>
-                    {((docSettings?.garageName || "GC").substring(0, 2)).toUpperCase()}
-                  </div>
                 )}
                 <div>
                   <h2>{(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}</h2>

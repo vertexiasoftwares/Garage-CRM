@@ -92,4 +92,6 @@ mechanicSchema.pre('save', function () {
   }
 });
 
-module.exports = mongoose.model('Mechanic', mechanicSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Mechanic', mechanicSchema);
+module.exports = createModelProxy('Mechanic', defaultModel, mechanicSchema);

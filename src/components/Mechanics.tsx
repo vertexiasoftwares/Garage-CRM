@@ -254,13 +254,31 @@ export const Mechanics: React.FC<MechanicsProps> = ({
   // Record salary payment
   const handleSaveSalaryPayment = async (paymentData: SalaryPaymentData) => {
     try {
+      const safeMonth = paymentData.month || "Unknown";
       const slipNumber =
         paymentData.slipNo ||
-        `SLIP-${paymentData.month.replace(" ", "")}-${String(salaries.length + 1).padStart(2, "0")}`;
+        `SLIP-${safeMonth.replace(/\s+/g, "")}-${String(salaries.length + 1).padStart(2, "0")}`;
+      const baseVal = Number(paymentData.baseSalary || 0);
+      const bonusVal = Number(paymentData.bonus || 0);
+      const dedVal = Number(paymentData.deductions || 0);
+      const netVal = Number(paymentData.netSalary != null ? paymentData.netSalary : Math.max(0, baseVal + bonusVal - dedVal));
+
       const record: SalaryPaymentData = {
         ...paymentData,
         id: slipNumber,
         slipNo: slipNumber,
+        month: safeMonth,
+        baseSalary: baseVal,
+        bonus: bonusVal,
+        deductions: dedVal,
+        netSalary: netVal,
+        mechanicName: paymentData.mechanicName || "Technician",
+        role: paymentData.role || "Specialist",
+        paymentDate: paymentData.paymentDate || new Date().toISOString().split("T")[0],
+        paymentMethod: paymentData.paymentMethod || "Bank Transfer",
+        status: paymentData.status || "Paid",
+        reference: paymentData.reference || "",
+        notes: paymentData.notes || "",
       };
 
       // Call backend

@@ -28,8 +28,12 @@ type Quote = {
   id: string;
   customer: string;
   vehicle: string;
+  make?: string;
+  model?: string;
   year: string;
   plate: string;
+  vin?: string;
+  chassisNumber?: string;
   service: string;
   detail: string;
   status: QuoteStatus;
@@ -410,35 +414,19 @@ function Quotations({
             <article className="intake-preview-paper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 4px rgba(0,0,0,0.03)", padding: "14px" }}>
               <header className="intake-paper-header" style={{ alignItems: "flex-start", paddingTop: "0px", paddingBottom: "12px", borderBottom: "2px solid #0f172a" }}>
                 <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                  {docSettings?.showLogoOnPrint !== false && (
                     <img
                       src={
-                        docSettings.logoUrl.startsWith("data:")
+                        (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                           ? docSettings.logoUrl
-                          : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                          : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                       }
                       alt="Company Logo"
-                      style={{ height: "46px", width: "auto", objectFit: "contain", display: "block" }}
+                      style={{ height: "46px", width: "46px", objectFit: "contain", display: "block", borderRadius: "8px" }}
                       onError={(e) => {
-                        (e.target as HTMLElement).style.display = "none";
+                        (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                       }}
                     />
-                  ) : (
-                    <div style={{
-                      width: "42px",
-                      height: "42px",
-                      borderRadius: "8px",
-                      background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                      color: "#f97316",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 900,
-                      fontSize: "16px",
-                      border: "1px solid #334155"
-                    }}>
-                      {((docSettings?.garageName || "GC").substring(0, 2)).toUpperCase()}
-                    </div>
                   )}
                   <div>
                     <strong style={{ fontSize: "14px", fontWeight: 800, color: "#0f172a", display: "block", lineHeight: 1.2 }}>
@@ -480,8 +468,12 @@ function Quotations({
                 <section style={{ display: "flex", flexDirection: "column", gap: "3px", fontSize: "10px" }}>
                   <h3 style={{ margin: "0 0 4px", fontSize: "10px", fontWeight: 700, color: "#475569" }}>Vehicle Details</h3>
                   <strong style={{ fontSize: "11px", color: "#0f172a" }}>{selectedQuote.vehicle || "Vehicle"}</strong>
+                  {selectedQuote.model && <span style={{ color: "#64748b" }}>Model: {selectedQuote.model}</span>}
                   <span style={{ color: "#64748b" }}>Year: {selectedQuote.year || "—"}</span>
                   <span style={{ color: "#64748b" }}>Plate No: {selectedQuote.plate || "—"}</span>
+                  {(selectedQuote.vin || selectedQuote.chassisNumber) && (
+                    <span style={{ color: "#64748b" }}>VIN: {selectedQuote.vin || selectedQuote.chassisNumber}</span>
+                  )}
                   <span style={{ color: "#64748b" }}>Service Advisor: {selectedQuote.advisor || "Unassigned"}</span>
                 </section>
               </div>
@@ -547,9 +539,10 @@ function Quotations({
 
               {/* Notes */}
               <section className="intake-paper-notes" style={{ padding: "6px 0", borderBottom: "1px solid #f1f5f9" }}>
-                <h3 style={{ margin: "0 0 4px", fontSize: "9.5px", fontWeight: 700, color: "#475569" }}>Notes</h3>
-                <p style={{ margin: 0, fontSize: "9px", color: "#64748b", lineHeight: 1.4 }}>• This is a quotation and not a tax invoice.</p>
-                <p style={{ margin: "2px 0 0", fontSize: "9px", color: "#64748b", lineHeight: 1.4 }}>• Valid for 7 days from issue date.</p>
+                <h3 style={{ margin: "0 0 4px", fontSize: "9.5px", fontWeight: 700, color: "#475569" }}>Terms &amp; Notes</h3>
+                <p style={{ margin: 0, fontSize: "11.5px", color: "#64748b", lineHeight: 1.45, whiteSpace: "pre-line" }}>
+                  {docSettings?.quotationFooterNotes || "• This is a quotation and not a tax invoice. Valid for 15 days."}
+                </p>
                 <p style={{ margin: "2px 0 0", fontSize: "9px", color: "#64748b", lineHeight: 1.4 }}>• Service Advisor: {selectedQuote.advisor || "Unassigned"}</p>
               </section>
 
@@ -692,35 +685,19 @@ function Quotations({
             {/* Quotation Slip Header */}
             <div className="tax-invoice-header">
               <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
-                      docSettings.logoUrl.startsWith("data:")
+                      (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                         ? docSettings.logoUrl
-                        : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                        : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
                     alt="Company Logo"
-                    style={{ height: "46px", width: "auto", objectFit: "contain" }}
+                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
                     onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
+                      (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
-                ) : (
-                  <div style={{
-                    width: "44px",
-                    height: "44px",
-                    borderRadius: "8px",
-                    background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                    color: "#f97316",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 900,
-                    fontSize: "18px",
-                    border: "1px solid #334155"
-                  }}>
-                    {((docSettings?.garageName || "GC").substring(0, 2)).toUpperCase()}
-                  </div>
                 )}
                 <div>
                   <h2>{(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}</h2>
@@ -756,9 +733,10 @@ function Quotations({
               </div>
               <div>
                 <strong>Vehicle Details</strong>
-                <div className="party-name">{selectedQuote.vehicle} {selectedQuote.year ? `(${selectedQuote.year})` : ""}</div>
+                <div className="party-name">{selectedQuote.vehicle} {selectedQuote.model ? `• ${selectedQuote.model}` : ""} {selectedQuote.year ? `(${selectedQuote.year})` : ""}</div>
                 <div className="party-detail">
                   Plate: {selectedQuote.plate || "TBD"}
+                  {(selectedQuote.vin || selectedQuote.chassisNumber) ? ` · VIN: ${selectedQuote.vin || selectedQuote.chassisNumber}` : ""}
                 </div>
               </div>
             </div>
@@ -816,7 +794,7 @@ function Quotations({
             {/* Footer Notes & Signatures */}
             <div className="tax-invoice-footer">
               <div>
-                <p className="thank-you">Thank you for considering {docSettings?.garageName || "Garage Workspace"}!</p>
+                <p className="thank-you">{docSettings?.quotationFooterNotes || `Thank you for considering ${docSettings?.garageName || "Garage Workspace"}!`}</p>
                 <p className="warranty">This quotation is valid for {docSettings?.quotationValidityDays || 15} days from date of issue.</p>
               </div>
               {docSettings?.showSignatureLine !== false && (

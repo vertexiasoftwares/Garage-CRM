@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const WorkOrder = require('../models/WorkOrder');
 const Vehicle = require('../models/Vehicle');
 const { generateId, peekNextId } = require('../utils/idGenerator');
@@ -70,26 +71,34 @@ const getWorkOrderById = async (req, res, next) => {
 const createWorkOrder = async (req, res, next) => {
   try {
     let workOrderId = req.body.workOrderId;
-    if (workOrderId) {
-      const existing = await WorkOrder.findOne(idQuery(workOrderId, 'workOrderId'));
-      if (existing) {
-        Object.assign(existing, req.body);
-        await existing.save();
-        if (req.body.vehicleId) {
-          await Vehicle.findOneAndUpdate(idQuery(req.body.vehicleId, 'vehicleId'), { status: 'In Service' });
-        }
-        return sendSuccess(res, existing, 'Work order updated successfully', 200);
-      }
-    }
+    // If workOrderId is missing or already taken by an existing order, always generate the next unique sequential ID
     if (!workOrderId || (await WorkOrder.exists({ workOrderId }))) {
       workOrderId = await generateId('workOrder', 'WO', 5);
+    } else {
+      // Ensure database Counter is synchronized to at least this work order's sequence
+      const match = String(workOrderId).match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        const Counter = mongoose.models.Counter || mongoose.model('Counter');
+        await Counter.findByIdAndUpdate(
+          'workOrder',
+          { $max: { seq: num } },
+          { upsert: true }
+        );
+      }
     }
-    const workOrder = new WorkOrder({ ...req.body, workOrderId });
+    const payload = { ...req.body, workOrderId };
+    if (payload.customerId === '') payload.customerId = null;
+    if (payload.vehicleId === '') payload.vehicleId = null;
+    if (payload.mechanicId === '') payload.mechanicId = null;
+    const workOrder = new WorkOrder(payload);
     await workOrder.save();
 
     // Update vehicle status to "In Service" if vehicleId is provided
     if (req.body.vehicleId) {
-      await Vehicle.findOneAndUpdate(idQuery(req.body.vehicleId, 'vehicleId'), { status: 'In Service' });
+      try {
+        await Vehicle.findOneAndUpdate(idQuery(req.body.vehicleId, 'vehicleId'), { status: 'In Service' });
+      } catch (_) {}
     }
 
     return sendSuccess(res, workOrder, 'Work order created successfully', 201);

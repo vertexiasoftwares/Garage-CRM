@@ -32,15 +32,14 @@
 .desktop-brand-icon {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
 }
 
 .desktop-brand-icon img {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   object-fit: contain;
-  border-radius: 4px;
 }
 
 .desktop-brand-name {

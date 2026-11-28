@@ -124,6 +124,9 @@ export function commitWorkOrderId(idOrSeq: string | number): void {
     const current = getStoredWorkOrderSeq();
     if (seq > current) {
       localStorage.setItem(STORAGE_KEYS.WO_COUNTER, String(seq));
+      try {
+        window.dispatchEvent(new CustomEvent("garage_sequence_updated", { detail: { type: "wo", seq } }));
+      } catch (_) {}
     }
   } catch (_) {}
 }
@@ -138,6 +141,9 @@ export function commitInvoiceId(idOrSeq: string | number): void {
     const current = getStoredInvoiceSeq();
     if (seq > current) {
       localStorage.setItem(STORAGE_KEYS.INV_COUNTER, String(seq));
+      try {
+        window.dispatchEvent(new CustomEvent("garage_sequence_updated", { detail: { type: "inv", seq } }));
+      } catch (_) {}
     }
   } catch (_) {}
 }
@@ -151,28 +157,58 @@ export function commitQuotationId(idOrSeq: string | number): void {
     const current = getStoredQuotationSeq();
     if (seq > current) {
       localStorage.setItem(STORAGE_KEYS.QT_COUNTER, String(seq));
+      try {
+        window.dispatchEvent(new CustomEvent("garage_sequence_updated", { detail: { type: "qt", seq } }));
+      } catch (_) {}
     }
   } catch (_) {}
 }
 
 /**
  * Generate the next Work Order number to use.
- * Starts from 1 and ensures no collisions with existing orders.
+ * Scans both active list, local storage cache, and committed counter
+ * to guarantee strict monotonic sequential numbering that never resets.
  */
 export function getNextWorkOrderId(existingOrders?: Array<{ id?: string; workOrderId?: string }>): string {
   const stored = getStoredWorkOrderSeq();
   const existingSet = new Set<string>();
+  let maxExistingSeq = 0;
+
+  const ingest = (id: any) => {
+    if (!id || typeof id !== "string") return;
+    const cleanId = id.toUpperCase().trim();
+    existingSet.add(cleanId);
+    const seq = extractSeq(cleanId);
+    if (seq > maxExistingSeq) maxExistingSeq = seq;
+  };
 
   if (Array.isArray(existingOrders)) {
     for (const order of existingOrders) {
-      const id = order.workOrderId || order.id || "";
-      if (id) {
-        existingSet.add(id.toUpperCase().trim());
-      }
+      ingest(order.workOrderId || order.id);
     }
   }
 
-  let candidateSeq = Math.max(stored, 0) + 1;
+  // Also scan cached work orders in localStorage
+  try {
+    const rawLocal = localStorage.getItem("garage_crm_work_orders_v1");
+    if (rawLocal) {
+      const localOrders = JSON.parse(rawLocal);
+      if (Array.isArray(localOrders)) {
+        for (const order of localOrders) {
+          ingest(order.workOrderId || order.id);
+        }
+      }
+    }
+  } catch (_) {}
+
+  const highestSeq = Math.max(stored, maxExistingSeq);
+  if (highestSeq > stored) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.WO_COUNTER, String(highestSeq));
+    } catch (_) {}
+  }
+
+  let candidateSeq = Math.max(highestSeq, 0) + 1;
   while (existingSet.has(formatWorkOrderId(candidateSeq))) {
     candidateSeq++;
   }
@@ -187,17 +223,42 @@ export function getNextWorkOrderId(existingOrders?: Array<{ id?: string; workOrd
 export function getNextInvoiceId(existingInvoices?: Array<{ id?: string; invoiceId?: string }>): string {
   const stored = getStoredInvoiceSeq();
   const existingSet = new Set<string>();
+  let maxExistingSeq = 0;
+
+  const ingest = (id: any) => {
+    if (!id || typeof id !== "string") return;
+    const cleanId = id.toUpperCase().trim();
+    existingSet.add(cleanId);
+    const seq = extractSeq(cleanId);
+    if (seq > maxExistingSeq) maxExistingSeq = seq;
+  };
 
   if (Array.isArray(existingInvoices)) {
     for (const inv of existingInvoices) {
-      const id = inv.invoiceId || inv.id || "";
-      if (id) {
-        existingSet.add(id.toUpperCase().trim());
-      }
+      ingest(inv.invoiceId || inv.id);
     }
   }
 
-  let candidateSeq = Math.max(stored, 0) + 1;
+  try {
+    const rawLocal = localStorage.getItem("garage_crm_invoices_v1");
+    if (rawLocal) {
+      const localInvoices = JSON.parse(rawLocal);
+      if (Array.isArray(localInvoices)) {
+        for (const inv of localInvoices) {
+          ingest(inv.invoiceId || inv.id);
+        }
+      }
+    }
+  } catch (_) {}
+
+  const highestSeq = Math.max(stored, maxExistingSeq);
+  if (highestSeq > stored) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.INV_COUNTER, String(highestSeq));
+    } catch (_) {}
+  }
+
+  let candidateSeq = Math.max(highestSeq, 0) + 1;
   while (existingSet.has(formatInvoiceId(candidateSeq))) {
     candidateSeq++;
   }
@@ -209,20 +270,45 @@ export function getNextInvoiceId(existingInvoices?: Array<{ id?: string; invoice
  * Generate the next Quotation number to use.
  * Starts from 1 and ensures no collisions with existing quotations.
  */
-export function getNextQuotationId(existingQuotes?: Array<{ id?: string }>): string {
+export function getNextQuotationId(existingQuotes?: Array<{ id?: string; quotationId?: string }>): string {
   const stored = getStoredQuotationSeq();
   const existingSet = new Set<string>();
+  let maxExistingSeq = 0;
+
+  const ingest = (id: any) => {
+    if (!id || typeof id !== "string") return;
+    const cleanId = id.toUpperCase().trim();
+    existingSet.add(cleanId);
+    const seq = extractSeq(cleanId);
+    if (seq > maxExistingSeq) maxExistingSeq = seq;
+  };
 
   if (Array.isArray(existingQuotes)) {
     for (const quote of existingQuotes) {
-      const id = quote.id || "";
-      if (id) {
-        existingSet.add(id.toUpperCase().trim());
-      }
+      ingest((quote as any).quotationId || quote.id);
     }
   }
 
-  let candidateSeq = Math.max(stored, 0) + 1;
+  try {
+    const rawLocal = localStorage.getItem("garage_crm_quotations_v1");
+    if (rawLocal) {
+      const localQuotes = JSON.parse(rawLocal);
+      if (Array.isArray(localQuotes)) {
+        for (const quote of localQuotes) {
+          ingest(quote.quotationId || quote.id);
+        }
+      }
+    }
+  } catch (_) {}
+
+  const highestSeq = Math.max(stored, maxExistingSeq);
+  if (highestSeq > stored) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.QT_COUNTER, String(highestSeq));
+    } catch (_) {}
+  }
+
+  let candidateSeq = Math.max(highestSeq, 0) + 1;
   while (existingSet.has(formatQuotationId(candidateSeq))) {
     candidateSeq++;
   }

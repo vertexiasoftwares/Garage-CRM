@@ -1,0 +1,144 @@
+/**
+ * Request-Scoped Tenant Model Factory & Dynamic Model Proxy
+ *
+ * Implements Mongoose multi-tenancy using `connection.useDb(tenantDbName, { useCache: true })`.
+ * Combined with Node.js AsyncLocalStorage, all models automatically resolve to the
+ * requesting tenant's database connection without cross-request state contamination.
+ *
+ * Fallback: When executed outside an active request context (e.g. desktop startup or CLI),
+ * calls resolve to the default model on the global Mongoose connection.
+ */
+
+const { AsyncLocalStorage } = require('async_hooks');
+const mongoose = require('mongoose');
+
+const tenantStorage = new AsyncLocalStorage();
+const schemaRegistry = new Map();
+const tenantModelsCache = new Map();
+
+/**
+ * Register a schema for a named model so tenant connections can compile it on demand.
+ */
+function registerModelSchema(modelName, schema, defaultModel) {
+  schemaRegistry.set(modelName, { schema, defaultModel });
+  return defaultModel;
+}
+
+/**
+ * Compile or retrieve cached models bound to a specific tenant database.
+ */
+function getTenantModels(tenantDbName) {
+  if (!tenantDbName) {
+    throw new Error('Tenant database name is required to resolve tenant models.');
+  }
+
+  // Check cache for this database name
+  if (tenantModelsCache.has(tenantDbName)) {
+    const cached = tenantModelsCache.get(tenantDbName);
+    if (cached.tenantDb && cached.tenantDb.readyState !== 0) {
+      return cached;
+    }
+  }
+
+  // Create or reuse cached tenant DB connection from mongoose
+  const tenantDb = mongoose.connection.useDb(tenantDbName, { useCache: true });
+  const models = {};
+
+  for (const [modelName, { schema }] of schemaRegistry.entries()) {
+    if (tenantDb.models && tenantDb.models[modelName]) {
+      models[modelName] = tenantDb.models[modelName];
+    } else {
+      models[modelName] = tenantDb.model(modelName, schema);
+    }
+  }
+
+  const result = { tenantDb, tenantDbName, models };
+  tenantModelsCache.set(tenantDbName, result);
+  return result;
+}
+
+/**
+ * Resolve the currently active model for the current asynchronous execution context.
+ */
+function resolveModel(modelName, defaultModel) {
+  const store = tenantStorage.getStore();
+  if (store) {
+    if (store.models && store.models[modelName]) {
+      return store.models[modelName];
+    }
+    // On-demand compilation if registered schema exists
+    if (store.tenantDb && schemaRegistry.has(modelName)) {
+      const { schema } = schemaRegistry.get(modelName);
+      const compiled = store.tenantDb.models[modelName] || store.tenantDb.model(modelName, schema);
+      if (!store.models) store.models = {};
+      store.models[modelName] = compiled;
+      return compiled;
+    }
+    throw new Error(
+      `[MULTI-TENANCY ERROR] Model '${modelName}' is not registered for tenant database '${store.tenantDbName}'.`
+    );
+  }
+
+  // Strict cloud guard: never fall back to master database during unauthenticated cloud calls
+  if (process.env.VERCEL) {
+    throw new Error(
+      `[SECURITY ERROR] Attempted to access model '${modelName}' outside a tenant-isolated request context in cloud environment.`
+    );
+  }
+
+  return defaultModel;
+}
+
+/**
+ * Create a transparent Proxy around a Mongoose model.
+ * All method invocations, queries, constructor calls (new Model()), and static
+ * property lookups dynamically delegate to the tenant's model instance.
+ */
+function createModelProxy(modelName, defaultModel, schema) {
+  if (schema) {
+    registerModelSchema(modelName, schema, defaultModel);
+  }
+
+  return new Proxy(defaultModel, {
+    get(target, prop, receiver) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      const val = Reflect.get(activeModel, prop, receiver);
+      if (typeof val === 'function') {
+        return val.bind(activeModel);
+      }
+      return val;
+    },
+    set(target, prop, value, receiver) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      return Reflect.set(activeModel, prop, value, receiver);
+    },
+    construct(target, args, newTarget) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      return Reflect.construct(activeModel, args, newTarget);
+    },
+    apply(target, thisArg, argArray) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      return Reflect.apply(activeModel, thisArg, argArray);
+    },
+    has(target, prop) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      return Reflect.has(activeModel, prop);
+    },
+    ownKeys(target) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      return Reflect.ownKeys(activeModel);
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      const activeModel = resolveModel(modelName, defaultModel);
+      return Reflect.getOwnPropertyDescriptor(activeModel, prop);
+    },
+  });
+}
+
+module.exports = {
+  tenantStorage,
+  registerModelSchema,
+  getTenantModels,
+  resolveModel,
+  createModelProxy,
+};

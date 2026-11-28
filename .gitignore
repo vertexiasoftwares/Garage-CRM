@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+
+# Production Builds & Packaging
+dist/
+dist-installer/
+desktop-release/
+
+# Environment Variables & Secrets
+.env
+.env.local
+.env.production
+backend/.env
+backend/.env.*
+
+# Local Identity & License Store (Machine-specific secrets)
+backend/data/*.json
+data/*.json
+
+# Logs & PIDs
+*.log
+*.pid
+electron_startup.log
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+
+@"
+
+/desktop-release/
+/release-build/
+/dist/
+/dist-installer/
+/node_modules/
+.env
+.env.*
+backend/.env
+"@ | Add-Content .gitignore

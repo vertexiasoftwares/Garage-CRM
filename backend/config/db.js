@@ -34,18 +34,41 @@ function getStoredDatabaseName() {
   return null;
 }
 
+let cachedConn = null;
+
 const connectDB = async (overrideDbName) => {
+  if (cachedConn && mongoose.connection && mongoose.connection.readyState === 1) {
+    if (!overrideDbName || mongoose.connection.name === overrideDbName) {
+      return cachedConn;
+    }
+  }
+
   const targetDb = overrideDbName || getStoredDatabaseName() || DEFAULT_MASTER_DB;
+  const mongoUri = process.env.MONGO_URI;
+  if (!mongoUri) {
+    throw new Error('MONGO_URI is required. Please set the MONGO_URI environment variable.');
+  }
+
   try {
-    const conn = await mongoose.connect(process.env.MONGO_URI, {
+    cachedConn = await mongoose.connect(mongoUri, {
       dbName: targetDb,
     });
-    console.log(`✅ MongoDB Connected to database [${conn.connection.name}] at: ${conn.connection.host}`);
-    return conn;
+    console.log(`✅ MongoDB Connected to database [${cachedConn.connection.name}] at: ${cachedConn.connection.host}`);
+    return cachedConn;
   } catch (error) {
     console.error(`❌ MongoDB connection error [db: ${targetDb}]: ${error.message}`);
-    process.exit(1);
+    if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
+      process.exit(1);
+    }
+    throw error;
   }
+};
+
+const getTenantDb = (tenantDbName) => {
+  if (!mongoose.connection || mongoose.connection.readyState !== 1) {
+    throw new Error('Database is not connected');
+  }
+  return mongoose.connection.useDb(tenantDbName, { useCache: true });
 };
 
 const switchDatabase = async (targetDbName) => {
@@ -55,15 +78,20 @@ const switchDatabase = async (targetDbName) => {
     return mongoose.connection;
   }
 
+  const mongoUri = process.env.MONGO_URI;
+  if (!mongoUri) {
+    throw new Error('MONGO_URI is required. Please set the MONGO_URI environment variable.');
+  }
+
   try {
     if (mongoose.connection.readyState !== 0) {
       await mongoose.disconnect();
     }
-    const conn = await mongoose.connect(process.env.MONGO_URI, {
+    cachedConn = await mongoose.connect(mongoUri, {
       dbName: targetDbName,
     });
-    console.log(`✅ Switched MongoDB to tenant database: [${conn.connection.name}]`);
-    return conn;
+    console.log(`✅ Switched MongoDB to tenant database: [${cachedConn.connection.name}]`);
+    return cachedConn;
   } catch (error) {
     console.error(`❌ Failed to switch to database [${targetDbName}]: ${error.message}`);
     throw error;
@@ -73,6 +101,7 @@ const switchDatabase = async (targetDbName) => {
 module.exports = {
   connectDB,
   switchDatabase,
+  getTenantDb,
   getTenantDatabaseName,
   getStoredDatabaseName,
 };

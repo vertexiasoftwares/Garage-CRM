@@ -3,6 +3,7 @@ const router = express.Router();
 const licenseManager = require('../services/licenseManager');
 const centralDirectory = require('../services/centralDirectory');
 const User = require('../models/User');
+const { requireAuth, requireRole } = require('../middleware/authMiddleware');
 
 const ALL_TABS = [
   'Dashboard',
@@ -19,9 +20,23 @@ const ALL_TABS = [
   'Settings',
 ];
 
-// Get status
+// Get status (with automatic cloud synchronization)
 router.get('/status', async (req, res) => {
   try {
+    const current = await licenseManager.getStatus();
+    if (
+      current.isRegistered &&
+      current.registration?.businessId &&
+      current.license?.status !== 'ACTIVATION_REQUIRED' &&
+      current.license?.status !== 'UNREGISTERED' &&
+      current.license?.key_hint
+    ) {
+      try {
+        const refreshPromise = licenseManager.refresh();
+        const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
+        await Promise.race([refreshPromise, timeoutPromise]);
+      } catch (_) {}
+    }
     const status = await licenseManager.getStatus();
     res.json({ success: true, ...status });
   } catch (error) {
@@ -191,8 +206,8 @@ router.post('/refresh', async (req, res) => {
   }
 });
 
-// Full System Registration & License Reset
-router.post('/reset', async (req, res) => {
+// Full System Registration & License Reset (Owner only)
+router.post('/reset', requireAuth, requireRole(['owner']), async (req, res) => {
   try {
     await licenseManager.reset();
     await User.deleteMany({});

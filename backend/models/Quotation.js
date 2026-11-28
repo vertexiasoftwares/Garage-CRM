@@ -19,13 +19,13 @@ const quotationSchema = new mongoose.Schema(
     quotationId: { type: String, unique: true },            // e.g. QT-00018
     customer: { type: String, required: true, trim: true },
     customerId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Customer',
       default: null,
     },
     vehicle: { type: String, required: true },
     vehicleId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Vehicle',
       default: null,
     },
@@ -60,4 +60,6 @@ quotationSchema.pre('save', function () {
   }
 });
 
-module.exports = mongoose.model('Quotation', quotationSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Quotation', quotationSchema);
+module.exports = createModelProxy('Quotation', defaultModel, quotationSchema);

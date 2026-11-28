@@ -1,4 +1,21 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined' && (window as any).__GARAGE_CONFIG__?.apiUrl) {
+    return (window as any).__GARAGE_CONFIG__.apiUrl;
+  }
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== 'undefined' && window.location) {
+    if (window.location.protocol.startsWith('http')) {
+      return '/api';
+    }
+  }
+  return 'http://127.0.0.1:5000/api';
+}
+
+const API_BASE = {
+  toString() {
+    return getApiBaseUrl();
+  }
+};
 
 export interface CompanyContact {
   companyName: string;

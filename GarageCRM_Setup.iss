@@ -4,8 +4,8 @@
 ; Built with the exact architecture of MedKit POS (Vertexia Desktop Suite)
 ; Product:   Garage CRM Suite (Auto Care & Workshop Operations System)
 ; Company:   Vertexia
-; Website:   https://www.vertexiaagency.com
-; Email:     support@vertexiaagency.com
+; Website:   https://www.vertexiasystem.tech
+; Email:     system@vertexiasystem.tech
 ; Phone:     +92 317 2981931
 ; ==============================================================================
 
@@ -13,7 +13,7 @@
 #define MyAppPublisher "Vertexia"
 #define MyAppVersion "1.0.0"
 #define MyAppExeName "Garage CRM Suite.exe"
-#define MyAppURL "https://www.vertexiaagency.com"
+#define MyAppURL "https://www.vertexiasystem.tech"
 #define MyPackageDir "desktop-release\win-unpacked"
 
 [Setup]
@@ -48,7 +48,7 @@ Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=installer\app.ico
-UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayIcon={app}\app.ico
 UninstallDisplayName={#MyAppName}
 
 CloseApplications=yes
@@ -61,14 +61,19 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#MyPackageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "installer\app.ico"; DestDir: "{app}"; DestName: "app.ico"; Flags: ignoreversion
 Source: "installer\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app.ico"; IconIndex: 0; AppUserModelID: "com.vertexia.garagecrm"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app.ico"; IconIndex: 0; AppUserModelID: "com.vertexia.garagecrm"; Tasks: desktopicon
 
 [Run]
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""Garage CRM Suite LAN Server"" dir=in action=allow protocol=TCP localport=8080,8081 profile=private"; Flags: runhidden; StatusMsg: "Configuring Windows Firewall for local LAN access..."
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallRun]
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Garage CRM Suite LAN Server"""; Flags: runhidden
 
 [Code]
 var
@@ -78,7 +83,7 @@ procedure InitializeWizard;
 begin
   PublisherLabel := TNewStaticText.Create(WizardForm);
   PublisherLabel.Parent := WizardForm;
-  PublisherLabel.Caption := 'Powered by {#MyAppPublisher} - www.vertexiaagency.com';
+  PublisherLabel.Caption := 'Powered by {#MyAppPublisher} - www.vertexiasystem.tech';
   PublisherLabel.Left := ScaleX(8);
   PublisherLabel.Top := WizardForm.ClientHeight - ScaleY(20);
   PublisherLabel.Font.Color := clGray;

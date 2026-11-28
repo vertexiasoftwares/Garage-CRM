@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Quotation = require('../models/Quotation');
 const { generateId } = require('../utils/idGenerator');
 const { sendSuccess, sendError, sendPaginated } = require('../utils/apiResponse');
@@ -62,15 +63,20 @@ const getQuotationById = async (req, res, next) => {
 const createQuotation = async (req, res, next) => {
   try {
     let quotationId = req.body.quotationId;
-    if (quotationId) {
-      const existing = await Quotation.findOne(idQuery(quotationId, 'quotationId'));
-      if (existing) {
-        Object.assign(existing, req.body);
-        await existing.save();
-        return sendSuccess(res, existing, 'Quotation updated successfully', 200);
-      }
-    } else {
+    // If quotationId is missing or already taken, generate the next unique sequential ID
+    if (!quotationId || (await Quotation.exists({ quotationId }))) {
       quotationId = await generateId('quotation', 'QT', 5);
+    } else {
+      const match = String(quotationId).match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        const Counter = mongoose.models.Counter || mongoose.model('Counter');
+        await Counter.findByIdAndUpdate(
+          'quotation',
+          { $max: { seq: num } },
+          { upsert: true }
+        );
+      }
     }
     const quotation = new Quotation({ ...req.body, quotationId });
     await quotation.save();

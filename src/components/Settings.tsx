@@ -4,7 +4,6 @@ import {
   Building2,
   Receipt,
   Wrench,
-  Users,
   Database,
   Save,
   RotateCcw,
@@ -58,6 +57,7 @@ export interface GarageSettings {
   showSignatureLine: boolean;
   showTaxBreakdown: boolean;
   autoInvoiceOnApproval: boolean;
+  quotationFooterNotes: string;
   invoiceFooterNotes: string;
   gatePassDisclaimer: string;
 
@@ -109,7 +109,7 @@ export const defaultSettings: GarageSettings = {
   country: "",
   currency: "USD",
   operatingHours: "Sat – Thu: 8:00 AM – 8:00 PM (Friday Closed)",
-  logoUrl: "",
+  logoUrl: "Garage-crm-logo.png",
 
   taxRate: 0,
   invoicePrefix: "INV-",
@@ -121,6 +121,8 @@ export const defaultSettings: GarageSettings = {
   showSignatureLine: true,
   showTaxBreakdown: false,
   autoInvoiceOnApproval: true,
+  quotationFooterNotes:
+    "This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization.",
   invoiceFooterNotes:
     "Thank you for choosing Auto Care & Service Hub. All parts and services carry an official 30-day workshop warranty. Payment is due upon delivery.",
   gatePassDisclaimer:
@@ -191,7 +193,7 @@ export const defaultServicesCatalog: ServiceCatalogItem[] = [
   },
 ];
 
-type SettingsTab = "profile" | "invoicing" | "services" | "payroll" | "data";
+type SettingsTab = "profile" | "invoicing" | "services" | "data";
 
 export function SettingsView({ notify }: { notify: (msg: string) => void }) {
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
@@ -321,10 +323,14 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
       .then((res) => {
         if (res && res.success && res.settings) {
           setSettings((prev) => ({ ...prev, ...res.settings }));
-          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(res.settings));
-          if (Array.isArray(res.services) && res.services.length > 0) {
-            setServices(res.services);
-            localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(res.services));
+          if (authService.isRemoteSession()) {
+            sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(res.settings));
+          } else {
+            localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(res.settings));
+            if (Array.isArray(res.services) && res.services.length > 0) {
+              setServices(res.services);
+              localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(res.services));
+            }
           }
         }
       })
@@ -337,7 +343,11 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
     setSettings((prev) => {
       const next = { ...prev, [key]: value };
       try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+        if (authService.isRemoteSession()) {
+          sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+        } else {
+          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+        }
         window.dispatchEvent(
           new CustomEvent("garage-settings-updated", { detail: next })
         );
@@ -426,8 +436,12 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
       // Password verified successfully!
       if (pendingAction === 'save') {
         setIsSaving(true);
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-        localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(services));
+        if (authService.isRemoteSession()) {
+          sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(settings));
+        } else {
+          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+          localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(services));
+        }
 
         window.dispatchEvent(
           new CustomEvent("garage-settings-updated", { detail: settings })
@@ -826,29 +840,6 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
 
         <button
           type="button"
-          onClick={() => setActiveTab("payroll")}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "8px 16px",
-            borderRadius: "7px",
-            border: 0,
-            fontSize: "12.5px",
-            fontWeight: 700,
-            cursor: "pointer",
-            background: activeTab === "payroll" ? "#ff631c" : "transparent",
-            color: activeTab === "payroll" ? "#ffffff" : "#475569",
-            transition: "all 0.15s ease",
-            whiteSpace: "nowrap",
-          }}
-        >
-          <Users size={16} />
-          <span>Staff &amp; Payroll Rules</span>
-        </button>
-
-        <button
-          type="button"
           onClick={() => setActiveTab("data")}
           style={{
             display: "inline-flex",
@@ -995,21 +986,7 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                 />
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Primary Currency *
-                </label>
-                <CustomDropdown
-                  value={settings.currency}
-                  onChange={(val) => handleChange("currency", val)}
-                  options={[
-                    { value: "QAR", label: "QAR (Qatari Riyal)", badge: "Default", badgeColor: "orange" },
-                    { value: "USD", label: "USD ($ United States Dollar)", badge: "USD", badgeColor: "blue" },
-                    { value: "AED", label: "AED (United Arab Emirates Dirham)", badge: "AED", badgeColor: "green" },
-                    { value: "SAR", label: "SAR (Saudi Riyal)", badge: "SAR", badgeColor: "green" },
-                  ]}
-                />
-              </div>
+
 
               <div
                 style={{
@@ -1499,15 +1476,38 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
             </div>
 
             {/* Terms and Footers Textarea */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "16px", marginTop: "18px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px", marginTop: "18px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
+                  Standard Quotation Terms &amp; Footer Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={settings.quotationFooterNotes || ""}
+                  onChange={(e) => handleChange("quotationFooterNotes", e.target.value)}
+                  placeholder="Enter quotation validity, estimate disclaimer, or terms..."
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    border: "1px solid #dfe5ee",
+                    borderRadius: "6px",
+                    fontSize: "12px",
+                    color: "#1e293b",
+                    outline: "none",
+                    fontFamily: "inherit",
+                  }}
+                />
+              </div>
+
               <div>
                 <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
                   Standard Invoice Warranty &amp; Footer Terms
                 </label>
                 <textarea
                   rows={3}
-                  value={settings.invoiceFooterNotes}
+                  value={settings.invoiceFooterNotes || ""}
                   onChange={(e) => handleChange("invoiceFooterNotes", e.target.value)}
+                  placeholder="Enter invoice warranty and payment terms..."
                   style={{
                     width: "100%",
                     padding: "8px 10px",
@@ -1527,8 +1527,9 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                 </label>
                 <textarea
                   rows={3}
-                  value={settings.gatePassDisclaimer}
+                  value={settings.gatePassDisclaimer || ""}
                   onChange={(e) => handleChange("gatePassDisclaimer", e.target.value)}
+                  placeholder="Enter gate exit clearance and handover disclaimer..."
                   style={{
                     width: "100%",
                     padding: "8px 10px",
@@ -2101,149 +2102,7 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 4: STAFF & PAYROLL RULES                                              */}
-      {/* ========================================================================= */}
-      {activeTab === "payroll" && (
-        <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "16px" }}>
-          <div
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "10px",
-              padding: "20px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                marginBottom: "16px",
-                borderBottom: "1px solid #f1f5f9",
-                paddingBottom: "10px",
-              }}
-            >
-              <Users size={18} style={{ color: "#ea580c" }} />
-              <h2 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#172640" }}>
-                Technician Compensation, Incentive &amp; WPS Configuration
-              </h2>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-                gap: "16px",
-              }}
-            >
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Default Job Commission Rate (%)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="50"
-                  step="0.5"
-                  value={settings.defaultCommissionRate}
-                  onChange={(e) => handleChange("defaultCommissionRate", Number(e.target.value))}
-                  style={{
-                    width: "100%",
-                    height: "36px",
-                    padding: "0 10px",
-                    border: "1px solid #dfe5ee",
-                    borderRadius: "6px",
-                    fontSize: "12.5px",
-                    color: "#1e293b",
-                    outline: "none",
-                  }}
-                />
-                <span style={{ fontSize: "10.5px", color: "#64748b" }}>
-                  Automated incentive bonus percentage for technicians on job completion
-                </span>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Default Base Monthly Salary (QAR)
-                </label>
-                <input
-                  type="number"
-                  min="1000"
-                  step="100"
-                  value={settings.defaultBaseSalary}
-                  onChange={(e) => handleChange("defaultBaseSalary", Number(e.target.value))}
-                  style={{
-                    width: "100%",
-                    height: "36px",
-                    padding: "0 10px",
-                    border: "1px solid #dfe5ee",
-                    borderRadius: "6px",
-                    fontSize: "12.5px",
-                    color: "#1e293b",
-                    outline: "none",
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Overtime Pay Multiplier
-                </label>
-                <CustomDropdown
-                  value={String(settings.overtimeMultiplier)}
-                  onChange={(val) => handleChange("overtimeMultiplier", Number(val))}
-                  options={[
-                    { value: "1.25", label: "1.25x Normal Hourly Rate (Standard)" },
-                    { value: "1.5", label: "1.50x Normal Hourly Rate (Friday/Weekend)" },
-                    { value: "2", label: "2.00x Normal Hourly Rate (Holiday Special)" },
-                  ]}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Wage Protection System (WPS) ID
-                </label>
-                <input
-                  type="text"
-                  value={settings.wpsEmployerId}
-                  onChange={(e) => handleChange("wpsEmployerId", e.target.value)}
-                  placeholder="e.g. QNBAQAQA-GARAGE"
-                  style={{
-                    width: "100%",
-                    height: "36px",
-                    padding: "0 10px",
-                    border: "1px solid #dfe5ee",
-                    borderRadius: "6px",
-                    fontSize: "12.5px",
-                    color: "#1e293b",
-                    outline: "none",
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Default Salary Disbursement Method
-                </label>
-                <CustomDropdown
-                  value={settings.defaultPaymentMethod || "Bank Transfer"}
-                  onChange={(val) => handleChange("defaultPaymentMethod", val)}
-                  options={[
-                    { value: "Bank Transfer", label: "Bank Transfer (WPS Direct)", badge: "WPS", badgeColor: "blue" },
-                    { value: "Cash", label: "Cash Counter Disbursement", badge: "Cash", badgeColor: "green" },
-                    { value: "Cheque", label: "Corporate Bank Cheque", badge: "Cheque", badgeColor: "orange" },
-                  ]}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 5: BACKUP, RESTORE & SYSTEM HEALTH                                    */}
+      {/* TAB 4: BACKUP, RESTORE & SYSTEM HEALTH                                    */}
       {/* ========================================================================= */}
       {activeTab === "data" && (
         <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "16px" }}>

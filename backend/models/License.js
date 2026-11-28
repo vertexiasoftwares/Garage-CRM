@@ -98,5 +98,7 @@ const LicenseSchema = new mongoose.Schema(
   }
 );
 
-module.exports = mongoose.model('License', LicenseSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('License', LicenseSchema);
+module.exports = createModelProxy('License', defaultModel, LicenseSchema);
 

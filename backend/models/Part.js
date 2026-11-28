@@ -55,4 +55,6 @@ partSchema.virtual('status').get(function () {
 partSchema.set('toJSON', { virtuals: true });
 partSchema.set('toObject', { virtuals: true });
 
-module.exports = mongoose.model('Part', partSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Part', partSchema);
+module.exports = createModelProxy('Part', defaultModel, partSchema);

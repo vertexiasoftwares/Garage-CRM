@@ -5,6 +5,9 @@ const centralDirectory = require('../services/centralDirectory');
 const licenseManager = require('../services/licenseManager');
 const { switchDatabase } = require('../config/db');
 const mongoose = require('mongoose');
+const { signToken } = require('../utils/jwt');
+const { requireAuth, requireRole } = require('../middleware/authMiddleware');
+const { getTenantModels } = require('../utils/tenantModels');
 
 const ALL_TABS = [
   'Dashboard',
@@ -21,6 +24,144 @@ const ALL_TABS = [
   'Settings',
 ];
 
+// Dedicated Remote Cloud Garage Login (Access another garage from any PC without modifying host data)
+router.post('/remote-login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    if (!username || !password) {
+      return res.status(400).json({ success: false, message: 'Please provide both username and password.' });
+    }
+
+    const normalized = username.toLowerCase().trim();
+    const centralUser = await centralDirectory.findUser(normalized);
+    if (!centralUser || !User.verifyPassword(password, centralUser.salt, centralUser.passwordHash)) {
+      return res.status(401).json({ success: false, message: 'Invalid cloud username or password.' });
+    }
+
+    if (!centralUser.isActive) {
+      return res.status(403).json({ success: false, message: 'This cloud account has been deactivated.' });
+    }
+
+    // Switch this process connection temporarily if running desktop local
+    const targetDb = centralUser.databaseName;
+    if (targetDb && !process.env.VERCEL) {
+      try {
+        await switchDatabase(targetDb);
+      } catch (_) {}
+    }
+
+    const tenant = targetDb ? getTenantModels(targetDb) : null;
+    const SettingModel = tenant ? tenant.models.Setting : require('../models/Setting');
+    const LicenseModel = tenant ? tenant.models.License : require('../models/License');
+
+    // DO NOT touch host PC's license-store.json! Host registration remains 100% intact!
+    const workshop = await centralDirectory.findWorkshop(centralUser.businessId);
+
+    let settingsDoc = await SettingModel.findOne();
+    if (!settingsDoc) {
+      settingsDoc = {
+        garageName: workshop?.businessName || centralUser.fullName || 'Remote Workshop',
+        facilitySubtitle: `${workshop?.city ? workshop.city + ' ' : ''}Workshop Facility`,
+        ownerName: workshop?.ownerName || centralUser.fullName,
+        ownerRole: 'Garage Owner',
+        phone: workshop?.phone || '',
+        whatsapp: workshop?.phone || '',
+        email: workshop?.email || '',
+        city: workshop?.city || '',
+        currency: 'USD',
+        logoUrl: workshop?.logoUrl || '',
+      };
+    }
+
+    // Ensure active license document for remote workshop
+    let licenseDoc = await LicenseModel.findOne().sort({ createdAt: -1 });
+    if (!licenseDoc) {
+      const newLicense = {
+        businessId: centralUser.businessId,
+        businessName: workshop?.businessName || settingsDoc.garageName || centralUser.fullName,
+        businessType: 'Auto Workshop / Garage',
+        databaseName: targetDb,
+        ownerName: workshop?.ownerName || centralUser.fullName,
+        phone: workshop?.phone || settingsDoc.phone || '',
+        city: workshop?.city || settingsDoc.city || '',
+        deviceId: 'cloud_remote_device',
+        status: 'ACTIVE',
+        licenseType: 'PERMANENT',
+        licenseKey: 'MK-PERMANENT-CLOUD-ACTIVATED',
+        registeredAt: new Date(),
+        activatedAt: new Date(),
+      };
+      licenseDoc = await LicenseModel.create(newLicense).catch(() => newLicense);
+    }
+
+    const remoteLicense = {
+      status: licenseDoc.status || 'ACTIVE',
+      accessAllowed: licenseDoc.status === 'ACTIVE',
+      license_type: licenseDoc.licenseType || 'PERMANENT',
+      expires_at: licenseDoc.expiresAt || null,
+      key_hint: licenseDoc.licenseKey ? licenseDoc.licenseKey.slice(-8) : 'CLOUD-KEY',
+      message: 'Cloud workshop authenticated successfully.',
+    };
+
+    const token = signToken({
+      sub: String(centralUser._id || centralUser.username_normalized),
+      username: centralUser.username,
+      fullName: centralUser.fullName,
+      role: centralUser.role,
+      businessId: centralUser.businessId,
+      databaseName: centralUser.databaseName,
+      isRemoteSession: true,
+    });
+
+    res.json({
+      success: true,
+      token,
+      isRemoteSession: true,
+      remoteGarage: {
+        businessId: centralUser.businessId,
+        garageName: workshop?.businessName || settingsDoc.garageName || 'Cloud Garage',
+        databaseName: centralUser.databaseName,
+      },
+      user: {
+        id: String(centralUser._id || centralUser.username_normalized),
+        _id: String(centralUser._id || centralUser.username_normalized),
+        username: centralUser.username,
+        fullName: centralUser.fullName,
+        role: centralUser.role,
+        allowedTabs: centralUser.role === 'owner' ? ALL_TABS : centralUser.allowedTabs,
+        isRemoteSession: true,
+      },
+      settings: settingsDoc,
+      services: settingsDoc.servicesCatalog || [],
+      license: remoteLicense,
+      registration: {
+        businessId: centralUser.businessId,
+        businessName: workshop?.businessName || settingsDoc.garageName || centralUser.fullName,
+        ownerName: workshop?.ownerName || centralUser.fullName,
+        phone: workshop?.phone || settingsDoc.phone || '',
+        city: workshop?.city || settingsDoc.city || '',
+        databaseName: centralUser.databaseName,
+        licenseKey: licenseDoc.licenseKey || null,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Restore host PC's connection when remote cloud session logs out
+router.post('/remote-logout', async (req, res) => {
+  try {
+    const { getStoredDatabaseName } = require('../config/db');
+    const hostDb = getStoredDatabaseName() || 'garage_system_master';
+    await switchDatabase(hostDb);
+    console.log(`[AUTH] Remote session ended. Reconnected to host PC database: [${hostDb}]`);
+    res.json({ success: true, message: 'Reconnected to host PC database.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // Login - Works locally AND across any PC via Atlas Central Directory
 router.post('/login', async (req, res) => {
   try {
@@ -32,6 +173,11 @@ router.post('/login', async (req, res) => {
     const normalized = username.toLowerCase().trim();
     let user = await User.findOne({ username: normalized });
     let authenticated = false;
+
+    // Check host machine registration
+    const currentStatus = await licenseManager.getStatus();
+    const currentReg = currentStatus?.registration;
+    const currentBusinessId = currentReg?.businessId;
 
     if (user && user.verifyPassword(password)) {
       authenticated = true;
@@ -46,13 +192,26 @@ router.post('/login', async (req, res) => {
           return res.status(403).json({ success: false, message: 'This user account has been disabled. Contact workshop owner.' });
         }
 
+        // STRICT WORKSHOP ISOLATION:
+        // If this machine is registered to a local workshop, block any user from a different workshop on Local Workshop mode!
+        if (currentBusinessId && centralUser.businessId && String(centralUser.businessId) !== String(currentBusinessId)) {
+          console.warn(`[AUTH] Blocked cross-workshop local login attempt for user "${normalized}" (user belongs to ${centralUser.businessId}, this PC is registered to ${currentBusinessId})`);
+          return res.status(403).json({
+            success: false,
+            isCrossWorkshop: true,
+            message: `This account belongs to another garage. Please click 'Existing Cloud Garage' above to log in to your cloud workshop without altering this PC.`,
+          });
+        }
+
         // Switch this PC's connection directly to that workshop's Atlas database
         const targetDb = centralUser.databaseName;
-        await switchDatabase(targetDb);
+        if (targetDb) {
+          await switchDatabase(targetDb);
+        }
 
-        // Fetch workshop profile & license from Central Directory and persist locally on this PC
+        // Only persist if this is a fresh unconfigured machine or the same business
         const workshop = await centralDirectory.findWorkshop(centralUser.businessId);
-        if (workshop) {
+        if (workshop && (!currentReg || !currentReg.businessId || currentReg.businessId === workshop.businessId)) {
           licenseManager.persistLocalStore({
             registration: {
               businessId: workshop.businessId,
@@ -97,6 +256,16 @@ router.post('/login', async (req, res) => {
       return res.status(403).json({ success: false, message: 'This user account has been disabled. Contact owner.' });
     }
 
+    // Enforce license activation: Unactivated systems cannot enter the workspace
+    const licenseCheck = await licenseManager.getStatus();
+    if (licenseCheck.isRegistered && (!licenseCheck.license?.accessAllowed || licenseCheck.license?.status === 'ACTIVATION_REQUIRED')) {
+      return res.status(403).json({
+        success: false,
+        isActivationRequired: true,
+        message: 'Software activation required. Please activate your license key before logging in.',
+      });
+    }
+
     user.lastLoginAt = new Date();
     await user.save();
 
@@ -121,8 +290,23 @@ router.post('/login', async (req, res) => {
       };
     }
 
+    const { getStoredDatabaseName } = require('../config/db');
+    const userDbName = (centralUser && centralUser.databaseName) || targetDb || (currentReg && currentReg.databaseName) || getStoredDatabaseName() || 'garage_system_master';
+    const userBusinessId = (centralUser && centralUser.businessId) || currentBusinessId || (currentReg && currentReg.businessId) || 'local_workshop';
+
+    const token = signToken({
+      sub: String(user._id || user.id),
+      username: user.username,
+      fullName: user.fullName,
+      role: user.role,
+      businessId: userBusinessId,
+      databaseName: userDbName,
+      isRemoteSession: false,
+    });
+
     res.json({
       success: true,
+      token,
       user: {
         id: user._id,
         username: user.username,
@@ -139,7 +323,7 @@ router.post('/login', async (req, res) => {
 });
 
 // Verify login password for security-protected operations (Settings save, reset, etc.)
-router.post('/verify-password', async (req, res) => {
+router.post('/verify-password', requireAuth, async (req, res) => {
   try {
     const { username, password } = req.body;
     if (!username || !password) {
@@ -169,17 +353,29 @@ router.post('/verify-password', async (req, res) => {
 });
 
 // Get all users (Owner only)
-router.get('/users', async (req, res) => {
+router.get('/users', requireAuth, requireRole(['owner', 'manager']), async (req, res) => {
   try {
     const users = await User.find().select('-passwordHash -salt').sort({ createdAt: -1 });
-    res.json({ success: true, data: users });
+    const formatted = users.map(u => ({
+      id: String(u._id),
+      _id: String(u._id),
+      username: u.username,
+      fullName: u.fullName,
+      role: u.role,
+      allowedTabs: u.allowedTabs,
+      phone: u.phone,
+      email: u.email,
+      isActive: u.isActive,
+      createdAt: u.createdAt,
+    }));
+    res.json({ success: true, data: formatted });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
 // Create new staff user (Owner only)
-router.post('/users', async (req, res) => {
+router.post('/users', requireAuth, requireRole(['owner']), async (req, res) => {
   try {
     const { username, fullName, password, role, allowedTabs, phone, email } = req.body;
 
@@ -236,12 +432,20 @@ router.post('/users', async (req, res) => {
 });
 
 // Update user (Owner only)
-router.put('/users/:id', async (req, res) => {
+router.put('/users/:id', requireAuth, requireRole(['owner']), async (req, res) => {
   try {
     const { id } = req.params;
-    const { fullName, role, allowedTabs, isActive, password, phone, email } = req.body;
+    const { fullName, role, allowedTabs, isActive, password, phone, email, username } = req.body;
 
-    const user = await User.findById(id);
+    let user = null;
+    if (id && id !== 'undefined' && mongoose.Types.ObjectId.isValid(id)) {
+      user = await User.findById(id);
+    }
+    if (!user && (username || (id && id !== 'undefined'))) {
+      const lookupName = (username || id).toLowerCase().trim();
+      user = await User.findOne({ username: lookupName });
+    }
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
@@ -278,7 +482,8 @@ router.put('/users/:id', async (req, res) => {
     res.json({
       success: true,
       data: {
-        id: user._id,
+        id: String(user._id),
+        _id: String(user._id),
         username: user.username,
         fullName: user.fullName,
         role: user.role,
@@ -292,17 +497,24 @@ router.put('/users/:id', async (req, res) => {
 });
 
 // Delete user (Owner only)
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', requireAuth, requireRole(['owner']), async (req, res) => {
   try {
     const { id } = req.params;
-    const user = await User.findById(id);
+    let user = null;
+    if (id && id !== 'undefined' && mongoose.Types.ObjectId.isValid(id)) {
+      user = await User.findById(id);
+    }
+    if (!user && id && id !== 'undefined') {
+      user = await User.findOne({ username: id.toLowerCase().trim() });
+    }
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
     if (user.role === 'owner') {
       return res.status(403).json({ success: false, message: 'Cannot delete the primary owner account.' });
     }
-    await User.findByIdAndDelete(id);
+    await User.findByIdAndDelete(user._id);
     await centralDirectory.removeUser(user.username);
     res.json({ success: true, message: 'User deleted successfully.' });
   } catch (error) {

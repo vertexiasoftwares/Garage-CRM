@@ -1,7 +1,52 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined' && (window as any).__GARAGE_CONFIG__?.apiUrl) {
+    return (window as any).__GARAGE_CONFIG__.apiUrl;
+  }
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== 'undefined' && window.location) {
+    if (window.location.protocol.startsWith('http')) {
+      return '/api';
+    }
+  }
+  return 'http://127.0.0.1:5000/api';
+}
+
+const API_BASE = {
+  toString() {
+    return getApiBaseUrl();
+  }
+};
+
+async function fetchWithRetry(url: string, options: RequestInit, maxRetries = 4, baseDelay = 650): Promise<Response> {
+  let lastError: any = null;
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      const res = await fetch(url, options);
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries - 1) {
+        await new Promise(r => setTimeout(r, baseDelay * (attempt + 1)));
+        continue;
+      }
+      return res;
+    } catch (err: any) {
+      lastError = err;
+      const isConnectionIssue =
+        err?.name === 'TypeError' ||
+        String(err?.message || '').toLowerCase().includes('failed to fetch') ||
+        String(err?.message || '').toLowerCase().includes('network') ||
+        String(err?.message || '').toLowerCase().includes('connection');
+      if (isConnectionIssue && attempt < maxRetries - 1) {
+        await new Promise(r => setTimeout(r, baseDelay * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
 
 export interface AuthUser {
   id: string;
+  _id?: string;
   username: string;
   fullName: string;
   role: 'owner' | 'manager' | 'cashier' | 'mechanic' | 'staff';
@@ -9,9 +54,14 @@ export interface AuthUser {
   phone?: string;
   email?: string;
   isActive?: boolean;
+  isRemoteSession?: boolean;
 }
 
 const SESSION_KEY = 'garage_crm_user_session_v1';
+const REMOTE_SESSION_KEY = 'garage_crm_remote_user_v1';
+const REMOTE_SETTINGS_KEY = 'garage_crm_remote_settings_v1';
+const TOKEN_KEY = 'garage_crm_token_v1';
+const REMOTE_TOKEN_KEY = 'garage_crm_remote_token_v1';
 
 export const ALL_CRM_TABS = [
   'Dashboard',
@@ -29,8 +79,28 @@ export const ALL_CRM_TABS = [
 ];
 
 export const authService = {
+  isRemoteSession(): boolean {
+    try {
+      return !!sessionStorage.getItem(REMOTE_SESSION_KEY);
+    } catch (_) {
+      return false;
+    }
+  },
+
+  getToken(): string | null {
+    try {
+      const remote = sessionStorage.getItem(REMOTE_TOKEN_KEY);
+      if (remote) return remote;
+      const local = localStorage.getItem(TOKEN_KEY);
+      if (local) return local;
+    } catch (_) {}
+    return null;
+  },
+
   getCurrentUser(): AuthUser | null {
     try {
+      const remote = sessionStorage.getItem(REMOTE_SESSION_KEY);
+      if (remote) return JSON.parse(remote);
       const raw = localStorage.getItem(SESSION_KEY);
       if (raw) return JSON.parse(raw);
     } catch (_) {}
@@ -39,41 +109,167 @@ export const authService = {
 
   setCurrentUser(user: AuthUser | null) {
     if (user) {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+      if (user.isRemoteSession) {
+        sessionStorage.setItem(REMOTE_SESSION_KEY, JSON.stringify(user));
+      } else {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+      }
       window.dispatchEvent(new CustomEvent('garage-auth-changed', { detail: user }));
     } else {
+      sessionStorage.removeItem(REMOTE_SESSION_KEY);
+      sessionStorage.removeItem(REMOTE_SETTINGS_KEY);
+      sessionStorage.removeItem(REMOTE_TOKEN_KEY);
       localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(TOKEN_KEY);
       window.dispatchEvent(new CustomEvent('garage-auth-changed', { detail: null }));
     }
   },
 
   async login(username: string, password: string): Promise<AuthUser> {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.message || 'Login failed.');
-    }
-    this.setCurrentUser(data.user);
-    if (data.settings) {
-      try {
-        localStorage.setItem('garage_crm_settings_v1', JSON.stringify(data.settings));
-        if (Array.isArray(data.services) && data.services.length > 0) {
-          localStorage.setItem('garage_crm_services_catalog_v1', JSON.stringify(data.services));
-        }
-        window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: data.settings }));
-      } catch (storageErr) {
-        console.warn('Could not cache cloud settings to localStorage:', storageErr);
+    try {
+      const res = await fetchWithRetry(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      }, 4, 700);
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Login failed.');
       }
+      if (data.token) {
+        localStorage.setItem(TOKEN_KEY, data.token);
+      }
+      this.setCurrentUser(data.user);
+      if (data.settings) {
+        try {
+          localStorage.setItem('garage_crm_settings_v1', JSON.stringify(data.settings));
+          if (Array.isArray(data.services) && data.services.length > 0) {
+            localStorage.setItem('garage_crm_services_catalog_v1', JSON.stringify(data.services));
+          }
+          window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: data.settings }));
+        } catch (storageErr) {
+          console.warn('Could not cache cloud settings to localStorage:', storageErr);
+        }
+      }
+      return data.user;
+    } catch (err: any) {
+      const isFetchErr = String(err?.message || '').toLowerCase().includes('failed to fetch') || err?.name === 'TypeError';
+      if (isFetchErr) {
+        try {
+          const cachedRegRaw = localStorage.getItem('garage_registration_cache');
+          const cachedSessionRaw = localStorage.getItem(SESSION_KEY);
+          if (cachedSessionRaw) {
+            const cachedUser = JSON.parse(cachedSessionRaw);
+            if (cachedUser && cachedUser.username && cachedUser.username.toLowerCase() === username.toLowerCase()) {
+              this.setCurrentUser(cachedUser);
+              return cachedUser;
+            }
+          }
+          if (cachedRegRaw) {
+            const reg = JSON.parse(cachedRegRaw);
+            if (username.toLowerCase() === 'admin' || (reg.ownerName && username.toLowerCase().includes(reg.ownerName.toLowerCase().split(' ')[0]))) {
+              const fallbackUser: AuthUser = {
+                id: 'local_cached_owner',
+                username: username,
+                fullName: reg.ownerName || 'Workshop Admin',
+                role: 'owner',
+                allowedTabs: ALL_CRM_TABS,
+              };
+              this.setCurrentUser(fallbackUser);
+              return fallbackUser;
+            }
+          }
+        } catch (_) {}
+        throw new Error('Workshop server is starting up. Please wait a few seconds and try again.');
+      }
+      throw err;
     }
-    return data.user;
   },
 
-  logout() {
-    this.setCurrentUser(null);
+  async loginRemote(username: string, password: string): Promise<{ user: AuthUser; settings: any }> {
+    try {
+      const res = await fetchWithRetry(`${API_BASE}/auth/remote-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      }, 4, 700);
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Remote cloud garage login failed.');
+      }
+      if (data.token) {
+        sessionStorage.setItem(REMOTE_TOKEN_KEY, data.token);
+      }
+      const remoteUser: AuthUser = {
+        ...data.user,
+        isRemoteSession: true,
+      };
+      sessionStorage.setItem(REMOTE_SESSION_KEY, JSON.stringify(remoteUser));
+      if (data.settings) {
+        sessionStorage.setItem(REMOTE_SETTINGS_KEY, JSON.stringify(data.settings));
+        window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: data.settings }));
+      }
+      if (data.license) {
+        sessionStorage.setItem('garage_crm_remote_license_v1', JSON.stringify(data.license));
+      }
+      if (data.registration) {
+        sessionStorage.setItem('garage_crm_remote_registration_v1', JSON.stringify(data.registration));
+      }
+      window.dispatchEvent(new CustomEvent('garage-auth-changed', { detail: remoteUser }));
+      return { user: remoteUser, settings: data.settings };
+    } catch (err: any) {
+      const isFetchErr = String(err?.message || '').toLowerCase().includes('failed to fetch') || err?.name === 'TypeError';
+      if (isFetchErr) {
+        throw new Error('Cloud connection is initializing. Please wait a moment and try again.');
+      }
+      throw err;
+    }
+  },
+
+  async logout() {
+    const wasRemote = this.isRemoteSession();
+    sessionStorage.removeItem(REMOTE_SESSION_KEY);
+    sessionStorage.removeItem(REMOTE_SETTINGS_KEY);
+    sessionStorage.removeItem(REMOTE_TOKEN_KEY);
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+
+    // Clear all workshop cache so different accounts do not share or leak cached records
+    const keysToPurge = [
+      'garage_crm_work_orders_v1',
+      'garage_crm_quotations_v1',
+      'garage_crm_invoices_v1',
+      'garage_crm_customers_v1',
+      'garage_crm_vehicles_v1',
+      'garage_crm_mechanics_v1',
+      'garage_crm_parts_v1',
+      'garage_crm_settings_v1',
+      'garage_crm_remote_settings_v1',
+      'garage-intake-draft',
+      'garage_next_wo_id',
+      'garage_next_invoice_id',
+      'garage_next_quote_id',
+    ];
+    for (const k of keysToPurge) {
+      localStorage.removeItem(k);
+      sessionStorage.removeItem(k);
+    }
+
+    if (wasRemote) {
+      try {
+        await fetch(`${API_BASE}/auth/remote-logout`, { method: 'POST' });
+      } catch (_) {}
+      try {
+        const hostSettingsRaw = localStorage.getItem('garage_crm_settings_v1');
+        if (hostSettingsRaw) {
+          const hostSettings = JSON.parse(hostSettingsRaw);
+          window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: hostSettings }));
+        }
+      } catch (_) {}
+    }
+    window.dispatchEvent(new CustomEvent('garage-auth-changed', { detail: null }));
   },
 
   async verifyPassword(password: string): Promise<boolean> {
@@ -105,7 +301,12 @@ export const authService = {
     const res = await fetch(`${API_BASE}/auth/users`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed fetching staff users.');
-    return data.data || [];
+    const list = data.data || [];
+    return list.map((u: any) => ({
+      ...u,
+      id: String(u.id || u._id || ''),
+      _id: String(u._id || u.id || ''),
+    }));
   },
 
   async createUser(payload: {

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const { generateId, peekNextId } = require('../utils/idGenerator');
@@ -87,6 +88,17 @@ const createInvoice = async (req, res, next) => {
 
     if (!invoiceId || (await Invoice.exists({ invoiceId }))) {
       invoiceId = await generateId('invoice', 'INV', 5);
+    } else {
+      const match = String(invoiceId).match(/\d+$/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        const Counter = mongoose.models.Counter || mongoose.model('Counter');
+        await Counter.findByIdAndUpdate(
+          'invoice',
+          { $max: { seq: num } },
+          { upsert: true }
+        );
+      }
     }
     const invoice = new Invoice({ ...req.body, invoiceId });
     await invoice.save();

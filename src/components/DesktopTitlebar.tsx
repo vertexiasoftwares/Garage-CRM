@@ -10,6 +10,8 @@ interface WindowState {
 interface DesktopTitlebarProps {
   onToggleFullscreen?: () => void;
   isFullscreen?: boolean;
+  onToggleMobileView?: () => void;
+  isMobileView?: boolean;
 }
 
 declare global {
@@ -20,12 +22,18 @@ declare global {
       onWindowStateChange: (cb: (state: WindowState) => void) => () => void;
       setZoomFactor?: (factor: number) => void;
       getZoomFactor?: () => number;
+      getSavedZoom?: () => Promise<number>;
       isElectron?: boolean;
     };
   }
 }
 
-export default function DesktopTitlebar({ onToggleFullscreen, isFullscreen }: DesktopTitlebarProps) {
+export default function DesktopTitlebar({
+  onToggleFullscreen,
+  isFullscreen,
+  onToggleMobileView: _onToggleMobileView,
+  isMobileView: _isMobileView,
+}: DesktopTitlebarProps) {
   const desktop = typeof window !== 'undefined' ? window.desktopApp : undefined;
   const isElectron = !!desktop?.controlWindow;
 
@@ -80,11 +88,11 @@ export default function DesktopTitlebar({ onToggleFullscreen, isFullscreen }: De
       <div className="desktop-titlebar-brand">
         <span className="desktop-brand-icon">
           <img
-            src={`${import.meta.env.BASE_URL}app-icon-preview.png`}
+            src={`${import.meta.env.BASE_URL}Garage-crm-logo.png`}
             alt="Garage CRM"
             draggable="false"
             onError={(e) => {
-              (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo-light.png`;
+              (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
             }}
           />
         </span>

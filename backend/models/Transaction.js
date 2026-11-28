@@ -57,4 +57,6 @@ const transactionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('Transaction', transactionSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Transaction', transactionSchema);
+module.exports = createModelProxy('Transaction', defaultModel, transactionSchema);

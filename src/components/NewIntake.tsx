@@ -34,7 +34,6 @@ import {
   Plus,
   Trash2,
   ShoppingCart,
-  KeyRound,
   Droplets,
   Hammer,
   Disc3,
@@ -80,6 +79,7 @@ type VehicleFormData = {
   make: string;
   model: string;
   year: string;
+  vin?: string;
   color: string;
   chassisNumber: string;
   engineNumber: string;
@@ -138,18 +138,25 @@ const getValidUntilIsoDate = () => {
   return d.toISOString().split("T")[0];
 };
 
-const getInitialForm = (): IntakeFormData => ({
-  workOrder: getNextWorkOrderId(),
-  date: getTodayIsoDate(),
-  advisor: "",
-  source: "Walk-in",
-  priority: "Normal",
-  status: "In Progress",
-  expectedDate: "",
-  notes: "",
-  mechanic: "",
-  estimatedDate: "",
-});
+const getInitialForm = (): IntakeFormData => {
+  let knownOrders: any[] = [];
+  try {
+    const raw = localStorage.getItem("garage_crm_work_orders_v1");
+    if (raw) knownOrders = JSON.parse(raw);
+  } catch (_) {}
+  return {
+    workOrder: getNextWorkOrderId(knownOrders),
+    date: getTodayIsoDate(),
+    advisor: "",
+    source: "Walk-in",
+    priority: "Normal",
+    status: "In Progress",
+    expectedDate: "",
+    notes: "",
+    mechanic: "",
+    estimatedDate: "",
+  };
+};
 
 const initialCustomer: CustomerFormData = {
   name: "",
@@ -168,6 +175,7 @@ const initialVehicle: VehicleFormData = {
   make: "",
   model: "",
   year: "",
+  vin: "",
   color: "",
   chassisNumber: "",
   engineNumber: "",
@@ -467,7 +475,7 @@ function IntakeDateField({
 }
 
 function NewIntake(props: {
-  notify: (message: string) => void;
+  notify: (message: string, type?: 'success' | 'error' | 'warning' | 'info') => void;
   isWorkOrders?: boolean;
   onOpenWorkOrders?: () => void;
   startAtQuotation?: boolean;
@@ -629,22 +637,59 @@ function NewIntake(props: {
     window.addEventListener("focus", loadMechanics);
     window.addEventListener("garage_parts_updated", loadParts);
 
-    workOrdersApi.getAll({ limit: 100 }).then((res) => {
+    // 1. Fetch server next work order number directly from backend
+    workOrdersApi.getNextNumber().then((serverNextId) => {
+      if (serverNextId) {
+        commitWorkOrderId(serverNextId);
+        setForm((current) => ({
+          ...current,
+          workOrder: serverNextId,
+        }));
+      }
+    }).catch(() => {});
+
+    // 2. Fetch all work orders to guarantee no collision and cache locally
+    workOrdersApi.getAll({ limit: 500 }).then((res) => {
       if (res.data && res.data.length > 0) {
+        try {
+          localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(res.data));
+        } catch (_) {}
+
         setForm((current) => {
-          if (!current.workOrder) {
-            return { ...current, workOrder: getNextWorkOrderId(res.data) };
+          const nextValid = getNextWorkOrderId(res.data);
+          const isTaken = res.data.some((o: any) =>
+            (o.workOrderId && o.workOrderId.toUpperCase() === (current.workOrder || "").toUpperCase()) ||
+            (o.id && o.id.toUpperCase() === (current.workOrder || "").toUpperCase())
+          );
+          if (!current.workOrder || isTaken) {
+            return { ...current, workOrder: nextValid };
           }
           return current;
         });
       }
     }).catch(() => {});
 
-    invoicesApi.getAll({ limit: 100 }).then((res) => {
+    invoicesApi.getNextNumber().then((serverNextInv) => {
+      if (serverNextInv) {
+        commitInvoiceId(serverNextInv);
+        setInvoiceNumber(serverNextInv);
+      }
+    }).catch(() => {});
+
+    invoicesApi.getAll({ limit: 500 }).then((res) => {
       if (res.data && res.data.length > 0) {
+        try {
+          localStorage.setItem("garage_crm_invoices_v1", JSON.stringify(res.data));
+        } catch (_) {}
+
         setInvoiceNumber((current) => {
-          if (!current) {
-            return getNextInvoiceId(res.data);
+          const nextValid = getNextInvoiceId(res.data);
+          const isTaken = res.data.some((inv: any) =>
+            (inv.invoiceId && inv.invoiceId.toUpperCase() === (current || "").toUpperCase()) ||
+            (inv.id && inv.id.toUpperCase() === (current || "").toUpperCase())
+          );
+          if (!current || isTaken) {
+            return nextValid;
           }
           return current;
         });
@@ -690,7 +735,21 @@ function NewIntake(props: {
       }
 
       const parsedDraft: unknown = JSON.parse(savedDraft);
-      const ensureWorkOrder = (f: IntakeFormData) => (f && f.workOrder ? f : { ...f, workOrder: getNextWorkOrderId() });
+      const ensureWorkOrder = (f: IntakeFormData) => {
+        let knownOrders: any[] = [];
+        try {
+          const raw = localStorage.getItem("garage_crm_work_orders_v1");
+          if (raw) knownOrders = JSON.parse(raw);
+        } catch (_) {}
+        const isTaken = knownOrders.some((o: any) =>
+          (o.workOrderId && o.workOrderId.toUpperCase() === (f?.workOrder || "").toUpperCase()) ||
+          (o.id && o.id.toUpperCase() === (f?.workOrder || "").toUpperCase())
+        );
+        if (!f || !f.workOrder || isTaken) {
+          return { ...f, workOrder: getNextWorkOrderId(knownOrders) };
+        }
+        return f;
+      };
       if (
         typeof parsedDraft === "object" &&
         parsedDraft !== null &&
@@ -856,7 +915,7 @@ function NewIntake(props: {
         (parsedDraft.customerMode === "new" || parsedDraft.customerMode === "existing") &&
         (parsedDraft.vehicleMode === "new" || parsedDraft.vehicleMode === "existing")
       ) {
-        setForm(parsedDraft.form);
+        setForm(ensureWorkOrder(parsedDraft.form));
         setCustomer(parsedDraft.customer);
         setVehicle(parsedDraft.vehicle);
         setComplaint(parsedDraft.complaint);
@@ -887,7 +946,7 @@ function NewIntake(props: {
         (parsedDraft.customerMode === "new" || parsedDraft.customerMode === "existing") &&
         (parsedDraft.vehicleMode === "new" || parsedDraft.vehicleMode === "existing")
       ) {
-        setForm(parsedDraft.form);
+        setForm(ensureWorkOrder(parsedDraft.form));
         setCustomer(parsedDraft.customer);
         setVehicle(parsedDraft.vehicle);
         setStep(parsedDraft.step);
@@ -905,12 +964,12 @@ function NewIntake(props: {
         (parsedDraft.step === 1 || parsedDraft.step === 2) &&
         (parsedDraft.customerMode === "new" || parsedDraft.customerMode === "existing")
       ) {
-        setForm(parsedDraft.form);
+        setForm(ensureWorkOrder(parsedDraft.form));
         setCustomer(parsedDraft.customer);
         setStep(parsedDraft.step);
         setCustomerMode(parsedDraft.customerMode);
       } else if (isIntakeFormData(parsedDraft)) {
-        setForm(parsedDraft);
+        setForm(ensureWorkOrder(parsedDraft));
       } else {
         notify("The saved intake draft is invalid and was not loaded.");
       }
@@ -967,8 +1026,25 @@ function NewIntake(props: {
 
 
   const resetForm = (showNotice = true) => {
-    setForm(getInitialForm());
+    let allOrders: any[] = [];
+    try {
+      const saved = localStorage.getItem("garage_crm_work_orders_v1");
+      if (saved) allOrders = JSON.parse(saved);
+    } catch (_) {}
+    const freshWo = getNextWorkOrderId(allOrders);
+
+    setForm({
+      ...getInitialForm(),
+      workOrder: freshWo,
+    });
     setInvoiceNumber(getNextInvoiceId());
+
+    workOrdersApi.getNextNumber().then((serverNext) => {
+      if (serverNext) {
+        commitWorkOrderId(serverNext);
+        setForm((f) => ({ ...f, workOrder: serverNext }));
+      }
+    }).catch(() => {});
     setCustomer(initialCustomer);
     setVehicle(initialVehicle);
     setComplaint(initialComplaint);
@@ -1145,6 +1221,98 @@ function NewIntake(props: {
     setAdditionalAmount("");
   };
 
+  const saveCustomerRecord = async (extra?: { totalSpent?: number }) => {
+    if (!customer.name || !customer.name.trim()) return;
+    const custName = customer.name.trim();
+    if (custName.toLowerCase() === "walk-in customer" || custName.toLowerCase() === "customer") return;
+
+    const custPhone = (customer.mobile || customer.phone || "").trim() || "N/A";
+    const todayStr = new Date().toLocaleDateString("en-GB");
+    const custEmail = (customer.email || "").trim();
+    const custAddress = customer.address || "Doha, Qatar";
+    const custType = (customer.type || "Individual") as "Individual" | "Fleet" | "Corporate";
+    const custNotes = customer.notes || "";
+    const spent = extra?.totalSpent !== undefined ? extra.totalSpent : (quotationTotal || 0);
+
+    const vehicleObj = (vehicle.plateNumber || vehicle.carName || vehicle.make) ? [{
+      model: vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || "Vehicle",
+      year: vehicle.year || "2024",
+      plate: vehicle.plateNumber || "TBD",
+      lastService: todayStr,
+    }] : [];
+
+    // 1. Immediately cache in localStorage and dispatch event for instant UI update
+    try {
+      const LOCAL_KEY = "garage_crm_customers_v1";
+      const existing = localStorage.getItem(LOCAL_KEY);
+      const list = existing ? JSON.parse(existing) : [];
+
+      const existingIdx = list.findIndex(
+        (c: any) =>
+          (c.name && c.name.toLowerCase() === custName.toLowerCase()) ||
+          (custPhone !== "N/A" && c.phone && c.phone === custPhone)
+      );
+
+      const existingCust = existingIdx >= 0 ? list[existingIdx] : null;
+      const customerId = existingCust?.id || existingCust?.customerId || `CUST-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const vehiclesMerged = vehicleObj.length > 0 
+        ? [
+            ...vehicleObj,
+            ...(existingCust?.vehicles || []).filter((v: any) => v.plate !== (vehicle.plateNumber || "TBD"))
+          ]
+        : (existingCust?.vehicles || []);
+
+      const newCustEntry = {
+        id: customerId,
+        customerId: customerId,
+        name: custName,
+        initials: custName.split(" ").map((p: string) => p[0]).join("").toUpperCase() || "CU",
+        phone: custPhone,
+        email: custEmail || existingCust?.email || "",
+        address: custAddress || existingCust?.address || "Doha, Qatar",
+        type: custType || existingCust?.type || "Individual",
+        vehicleCount: vehiclesMerged.length || (existingCust?.vehicleCount || 1),
+        lastVisit: todayStr,
+        totalSpent: spent > 0 ? (existingCust ? (existingCust.totalSpent || 0) + spent : spent) : (existingCust?.totalSpent || 0),
+        status: existingCust?.status || "Active",
+        vehicles: vehiclesMerged,
+        history: existingCust?.history || [],
+        notes: custNotes || existingCust?.notes || "Created via Intake",
+      };
+
+      if (existingIdx >= 0) {
+        list[existingIdx] = newCustEntry;
+      } else {
+        list.unshift(newCustEntry);
+      }
+
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
+      window.dispatchEvent(new CustomEvent("garage_customers_updated"));
+    } catch (e) {
+      console.warn("Could not cache customer in localStorage:", e);
+    }
+
+    // 2. Also send to backend
+    try {
+      await customersApi.create({
+        name: custName,
+        phone: custPhone,
+        email: custEmail,
+        address: custAddress,
+        type: custType,
+        notes: custNotes,
+        lastVisit: todayStr,
+        status: "Active",
+        totalSpent: spent,
+        vehicles: vehicleObj,
+      });
+      window.dispatchEvent(new CustomEvent("garage_customers_updated"));
+    } catch (err) {
+      console.warn("Customer API create error:", err);
+    }
+  };
+
   const updateQuotationStatus = async (status: QuotationStatus) => {
     setQuotationStatus(status);
     const dbStatus = status === "Approved" ? "Approved" : status === "Rejected" ? "Rejected" : "Pending";
@@ -1162,24 +1330,8 @@ function NewIntake(props: {
       });
     }
 
-    // Sync Customer to Customers tab / DB
-    if (customer.name && customer.name.trim()) {
-      try {
-        const payload: Record<string, any> = {
-          name: customer.name.trim(),
-          phone: (customer.mobile || customer.phone || '').trim() || 'N/A',
-          address: customer.address || '',
-          type: customer.type || 'Individual',
-          notes: customer.notes || '',
-        };
-        if (customer.email && customer.email.trim()) {
-          payload.email = customer.email.trim();
-        }
-        await customersApi.create(payload);
-      } catch (err) {
-        console.warn("Customer sync error:", err);
-      }
-    }
+    // Sync Customer immediately to Customers tab / DB & local cache
+    await saveCustomerRecord({ totalSpent: quotationTotal || 0 });
 
     // Sync Vehicle to Vehicles tab / DB
     if (vehicle.plateNumber && vehicle.plateNumber.trim()) {
@@ -1213,9 +1365,16 @@ function NewIntake(props: {
       quotationId: quoteNumber,
       workOrder: form.workOrder,
       customer: customer.name || 'Customer',
+      phone: (customer.mobile || customer.phone || '').trim() || '',
+      email: (customer.email || '').trim(),
+      address: customer.address || '',
       vehicle: vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || 'Vehicle',
+      make: vehicle.make || '',
+      model: vehicle.model || '',
       plate: vehicle.plateNumber || 'TBD',
       year: vehicle.year || '2024',
+      vin: vehicle.vin || vehicle.chassisNumber || '',
+      chassisNumber: vehicle.chassisNumber || vehicle.vin || '',
       service: selectedServices[0] || 'General Service',
       detail: selectedComplaints.join(', ') || complaint || 'General Service',
       amount: quotationTotal,
@@ -1287,49 +1446,75 @@ function NewIntake(props: {
           console.warn("Auto invoice creation failed:", e);
         }
       }
+      const workOrderPayload = {
+        workOrderId: form.workOrder,
+        date: form.date || getTodayIsoDate(),
+        advisor: form.advisor || availableMechanics[0] || '',
+        source: form.source || 'Walk-in',
+        priority: form.priority || 'Normal',
+        expectedDate: form.expectedDate || '',
+        notes: form.notes || '',
+        customer: customer.name || 'Customer',
+        customerPhone: customer.mobile || customer.phone || '',
+        vehicle: vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || 'Vehicle',
+        plate: vehicle.plateNumber || 'TBD',
+        year: vehicle.year || '2024',
+        service: selectedServices[0] || 'General Service',
+        detail: selectedComplaints.join(', ') || complaint || 'Service',
+        mechanic: form.mechanic || availableMechanics[0] || '',
+        status: 'In Progress',
+        total: quotationTotal || 0,
+        subtotal: quotationSubtotal || 0,
+        discount: quotationDiscount || 0,
+        externalParts: externalParts.map((p) => ({
+          name: p.name,
+          supplier: p.supplier || '',
+          originalPrice: p.originalPrice || 0,
+          commission: p.commission || 0,
+        })),
+        labourCharges: labourCharges.map((l) => ({
+          service: l.service,
+          mechanic: l.mechanic || form.mechanic || availableMechanics[0] || '',
+          amount: l.amount || 0,
+          hours: l.hours || 1,
+          rate: l.rate || 0,
+        })),
+        additionalCharges: additionalCharges.map((a) => ({
+          name: a.name,
+          amount: a.amount || 0,
+        })),
+      };
+
+      // 1. Immediately cache locally and notify UI
+      commitWorkOrderId(form.workOrder);
+      commitQuotationId(quoteNumber);
       try {
+        const raw = localStorage.getItem("garage_crm_work_orders_v1");
+        const list = raw ? JSON.parse(raw) : [];
+        const record = { ...workOrderPayload, id: form.workOrder, workOrderId: form.workOrder };
+        const filtered = list.filter((w: any) => (w.workOrderId || w.id) !== form.workOrder);
+        filtered.unshift(record);
+        localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(filtered));
+        window.dispatchEvent(new CustomEvent("garage_work_orders_updated"));
+      } catch (_) {}
+
+      // 2. Persist to MongoDB Atlas backend
+      try {
+        const createdWo = await workOrdersApi.create(workOrderPayload);
+        const actualWoId = createdWo?.data?.workOrderId || form.workOrder;
+        commitWorkOrderId(actualWoId);
+
         try {
-          await workOrdersApi.update(form.workOrder, {
-            status: 'In Progress',
-            total: quotationTotal || 0,
-            subtotal: quotationSubtotal || 0,
-            discount: quotationDiscount || 0,
-          });
-        } catch (_) {
-          await workOrdersApi.create({
-            workOrderId: form.workOrder,
-            customer: customer.name || 'Customer',
-            customerPhone: customer.mobile || customer.phone || '',
-            vehicle: vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || 'Vehicle',
-            plate: vehicle.plateNumber || 'TBD',
-            year: vehicle.year || '2024',
-            service: selectedServices[0] || 'General Service',
-            detail: selectedComplaints.join(', ') || complaint || 'Service',
-            mechanic: form.mechanic || availableMechanics[0] || '',
-            status: 'In Progress',
-            total: quotationTotal || 0,
-            subtotal: quotationSubtotal || 0,
-            discount: quotationDiscount || 0,
-            externalParts: externalParts.map((p) => ({
-              name: p.name,
-              supplier: p.supplier || '',
-              originalPrice: p.originalPrice || 0,
-              commission: p.commission || 0,
-            })),
-            labourCharges: labourCharges.map((l) => ({
-              service: l.service,
-              mechanic: l.mechanic || form.mechanic || availableMechanics[0] || '',
-              amount: l.amount || 0,
-              hours: l.hours || 1,
-              rate: l.rate || 0,
-            })),
-            additionalCharges: additionalCharges.map((a) => ({
-              name: a.name,
-              amount: a.amount || 0,
-            })),
-          });
-        }
-      } catch (err) {
+          const raw = localStorage.getItem("garage_crm_work_orders_v1");
+          const list = raw ? JSON.parse(raw) : [];
+          const record = createdWo?.data || { ...workOrderPayload, workOrderId: actualWoId, id: actualWoId };
+          const filtered = list.filter((w: any) => (w.workOrderId || w.id) !== actualWoId && (w.workOrderId || w.id) !== form.workOrder);
+          filtered.unshift(record);
+          localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(filtered));
+        } catch (_) {}
+
+        window.dispatchEvent(new CustomEvent("garage_work_orders_updated"));
+      } catch (err: any) {
         console.warn("Work order sync error:", err);
       }
 
@@ -1341,40 +1526,77 @@ function NewIntake(props: {
       notify("Quotation approved! You can now print the quotation slip or click '+ New Entry' to start another intake.");
     } else if (status === "Pending") {
       commitWorkOrderId(form.workOrder);
+      commitQuotationId(quoteNumber);
+
+      const workOrderPayload = {
+        workOrderId: form.workOrder,
+        date: form.date || getTodayIsoDate(),
+        advisor: form.advisor || availableMechanics[0] || '',
+        source: form.source || 'Walk-in',
+        priority: form.priority || 'Normal',
+        expectedDate: form.expectedDate || '',
+        notes: form.notes || '',
+        customer: customer.name || 'Customer',
+        customerPhone: customer.mobile || customer.phone || '',
+        vehicle: vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || 'Vehicle',
+        plate: vehicle.plateNumber || 'TBD',
+        year: vehicle.year || '2024',
+        service: selectedServices[0] || 'General Service',
+        detail: selectedComplaints.join(', ') || complaint || 'Service',
+        mechanic: form.mechanic || availableMechanics[0] || '',
+        status: 'Pending',
+        total: quotationTotal || 0,
+        subtotal: quotationSubtotal || 0,
+        discount: quotationDiscount || 0,
+        externalParts: externalParts.map((p) => ({
+          name: p.name,
+          supplier: p.supplier || '',
+          originalPrice: p.originalPrice || 0,
+          commission: p.commission || 0,
+        })),
+        labourCharges: labourCharges.map((l) => ({
+          service: l.service,
+          mechanic: l.mechanic || form.mechanic || availableMechanics[0] || '',
+          amount: l.amount || 0,
+          hours: l.hours || 1,
+          rate: l.rate || 0,
+        })),
+        additionalCharges: additionalCharges.map((a) => ({
+          name: a.name,
+          amount: a.amount || 0,
+        })),
+      };
+
+      // 1. Immediately cache locally and notify UI
+      commitWorkOrderId(form.workOrder);
+      commitQuotationId(quoteNumber);
       try {
-        await workOrdersApi.create({
-          workOrderId: form.workOrder,
-          customer: customer.name || 'Customer',
-          customerPhone: customer.mobile || customer.phone || '',
-          vehicle: vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || 'Vehicle',
-          plate: vehicle.plateNumber || 'TBD',
-          year: vehicle.year || '2024',
-          service: selectedServices[0] || 'General Service',
-          detail: selectedComplaints.join(', ') || complaint || 'Service',
-          mechanic: form.mechanic || availableMechanics[0] || '',
-          status: 'Pending',
-          total: quotationTotal || 0,
-          subtotal: quotationSubtotal || 0,
-          discount: quotationDiscount || 0,
-          externalParts: externalParts.map((p) => ({
-            name: p.name,
-            supplier: p.supplier || '',
-            originalPrice: p.originalPrice || 0,
-            commission: p.commission || 0,
-          })),
-          labourCharges: labourCharges.map((l) => ({
-            service: l.service,
-            mechanic: l.mechanic || form.mechanic || availableMechanics[0] || '',
-            amount: l.amount || 0,
-            hours: l.hours || 1,
-            rate: l.rate || 0,
-          })),
-          additionalCharges: additionalCharges.map((a) => ({
-            name: a.name,
-            amount: a.amount || 0,
-          })),
-        });
-      } catch (err) {
+        const raw = localStorage.getItem("garage_crm_work_orders_v1");
+        const list = raw ? JSON.parse(raw) : [];
+        const record = { ...workOrderPayload, id: form.workOrder, workOrderId: form.workOrder };
+        const filtered = list.filter((w: any) => (w.workOrderId || w.id) !== form.workOrder);
+        filtered.unshift(record);
+        localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(filtered));
+        window.dispatchEvent(new CustomEvent("garage_work_orders_updated"));
+      } catch (_) {}
+
+      // 2. Persist to MongoDB Atlas backend
+      try {
+        const createdWo = await workOrdersApi.create(workOrderPayload);
+        const actualWoId = createdWo?.data?.workOrderId || form.workOrder;
+        commitWorkOrderId(actualWoId);
+
+        try {
+          const raw = localStorage.getItem("garage_crm_work_orders_v1");
+          const list = raw ? JSON.parse(raw) : [];
+          const record = createdWo?.data || { ...workOrderPayload, workOrderId: actualWoId, id: actualWoId };
+          const filtered = list.filter((w: any) => (w.workOrderId || w.id) !== actualWoId && (w.workOrderId || w.id) !== form.workOrder);
+          filtered.unshift(record);
+          localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(filtered));
+        } catch (_) {}
+
+        window.dispatchEvent(new CustomEvent("garage_work_orders_updated"));
+      } catch (err: any) {
         console.warn("Work order sync error on pending:", err);
       }
 
@@ -1401,6 +1623,18 @@ function NewIntake(props: {
     setVehicleReady("Yes - Ready for Pickup");
     setForm((current) => ({ ...current, status: "Completed" }));
     notify("Repair marked complete. Vehicle is ready for customer handover.");
+
+    try {
+      const raw = localStorage.getItem("garage_crm_work_orders_v1");
+      const list = raw ? JSON.parse(raw) : [];
+      const updated = list.map((w: any) =>
+        (w.workOrderId === form.workOrder || w.id === form.workOrder)
+          ? { ...w, status: "Ready for Delivery", vehicleReady: "Yes - Ready for Pickup" }
+          : w
+      );
+      localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("garage_work_orders_updated"));
+    } catch (_) {}
 
     workOrdersApi.update(form.workOrder, {
       status: 'Ready for Delivery',
@@ -1626,8 +1860,8 @@ function NewIntake(props: {
                 ]}
               />
             </label>
-            <label className="intake-field">
-              <span>Expected Completion Date</span>
+            <label className="intake-field intake-expected-date-field">
+              <span style={{ whiteSpace: "nowrap" }}>Expected Completion Date</span>
               <IntakeDateField
                 value={form.expectedDate}
                 onChange={(value) => update("expectedDate", value)}
@@ -1646,45 +1880,25 @@ function NewIntake(props: {
             />
           </label>
 
-          <div className="intake-fields intake-assignment">
-            <label className="intake-field">
-              <span>Assign Mechanic <small>(Optional)</small></span>
-              <CustomDropdown
-                value={form.mechanic}
-                onChange={(val) => update("mechanic", val)}
-                placeholder="Select Mechanic"
-                options={[
-                  { value: "", label: availableMechanics.length > 0 ? "Select Mechanic (Optional)" : "No mechanics registered (Add in Mechanics section)" },
-                  ...availableMechanics.map((name) => ({
-                    value: name,
-                    label: name,
-                    badge: "Technician",
-                    badgeColor: "blue" as const,
-                  })),
-                ]}
-              />
-            </label>
-            <label className="intake-field">
-              <span>Estimated Completion</span>
-              <IntakeDateField
-                value={form.estimatedDate}
-                onChange={(value) => update("estimatedDate", value)}
-                label="Estimated completion date"
-              />
-            </label>
-          </div>
+
 
           <div className="intake-form-footer">
             <button
               className="intake-action-button outline"
-              onClick={() => notify("You are already on the first intake step.")}
+              onClick={() => notify("You are already on the first intake step.", "info")}
             >
               <ArrowLeft size={16} />
               Back
             </button>
             <button
               className="intake-action-button orange"
-              onClick={() => setStep(2)}
+              onClick={() => {
+                if (!form.date || !form.date.trim()) {
+                  notify("Please select work order date.", "error");
+                  return;
+                }
+                setStep(2);
+              }}
             >
               Next
               <ArrowRight size={16} />
@@ -1803,13 +2017,15 @@ function NewIntake(props: {
                   className="intake-action-button orange"
                   onClick={() => {
                     if (!customer.name || !customer.name.trim()) {
-                      notify("Please enter customer name.");
+                      notify("Please enter customer name.", "error");
                       return;
                     }
-                    if (!customer.mobile || !customer.mobile.trim()) {
-                      notify("Please enter customer mobile number.");
+                    const cleanMobile = (customer.mobile || "").replace("+974", "").trim();
+                    if (!cleanMobile || cleanMobile.length < 5) {
+                      notify("Please enter a valid customer mobile number.", "error");
                       return;
                     }
+                    saveCustomerRecord();
                     setStep(3);
                   }}
                 >
@@ -1850,24 +2066,11 @@ function NewIntake(props: {
                 </label>
                 <label className="intake-field">
                   <span>Make <b>*</b></span>
-                  <CustomDropdown
-                    value={vehicle.make || "Toyota"}
-                    onChange={(val) => updateVehicle("make", val)}
-                    options={[
-                      { value: "Toyota", label: "Toyota", badge: "Popular", badgeColor: "orange" },
-                      { value: "BMW", label: "BMW", badge: "German", badgeColor: "blue" },
-                      { value: "Lexus", label: "Lexus", badge: "Luxury", badgeColor: "purple" },
-                      { value: "Nissan", label: "Nissan", badge: "Popular", badgeColor: "orange" },
-                      { value: "Mercedes-Benz", label: "Mercedes-Benz", badge: "Luxury", badgeColor: "blue" },
-                      { value: "Land Rover", label: "Land Rover", badge: "SUV", badgeColor: "green" },
-                      { value: "Porsche", label: "Porsche", badge: "Sports", badgeColor: "red" },
-                      { value: "Audi", label: "Audi", badge: "German", badgeColor: "blue" },
-                      { value: "Ford", label: "Ford", badge: "American", badgeColor: "blue" },
-                      { value: "Chevrolet", label: "Chevrolet" },
-                      { value: "Hyundai", label: "Hyundai" },
-                      { value: "Kia", label: "Kia" },
-                      { value: "Other", label: "Other Make" },
-                    ]}
+                  <input
+                    required
+                    value={vehicle.make || ""}
+                    onChange={(event) => updateVehicle("make", event.target.value)}
+                    placeholder="e.g. Toyota, BMW, Nissan"
                   />
                 </label>
                 <label className="intake-field">
@@ -1887,6 +2090,20 @@ function NewIntake(props: {
                     value={vehicle.year}
                     onChange={(event) => updateVehicle("year", event.target.value)}
                     placeholder="YYYY"
+                  />
+                </label>
+                <label className="intake-field">
+                  <span>VIN <small>(Optional)</small></span>
+                  <input
+                    value={vehicle.vin || ""}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      updateVehicle("vin", val);
+                      if (!vehicle.chassisNumber) {
+                        updateVehicle("chassisNumber", val);
+                      }
+                    }}
+                    placeholder="Enter 17-digit VIN"
                   />
                 </label>
                 <label className="intake-field">
@@ -2002,13 +2219,26 @@ function NewIntake(props: {
                   className="intake-action-button orange"
                   onClick={() => {
                     if (!vehicle.carName || !vehicle.carName.trim()) {
-                      notify("Please enter car name.");
+                      notify("Please enter car name.", "error");
                       return;
                     }
                     if (!vehicle.plateNumber || !vehicle.plateNumber.trim()) {
-                      notify("Please enter plate number.");
+                      notify("Please enter plate number.", "error");
                       return;
                     }
+                    if (!vehicle.make || !vehicle.make.trim()) {
+                      notify("Please enter vehicle make.", "error");
+                      return;
+                    }
+                    if (!vehicle.model || !vehicle.model.trim()) {
+                      notify("Please enter vehicle model.", "error");
+                      return;
+                    }
+                    if (!vehicle.year || !vehicle.year.trim()) {
+                      notify("Please enter vehicle year.", "error");
+                      return;
+                    }
+                    saveCustomerRecord();
                     setStep(4);
                   }}
                 >
@@ -2112,7 +2342,13 @@ function NewIntake(props: {
                 </button>
                 <button
                   className="intake-action-button orange"
-                  onClick={() => setStep(5)}
+                  onClick={() => {
+                    if (!complaint.trim() && selectedComplaints.length === 0 && selectedServices.length === 0) {
+                      notify("Please enter a customer complaint or select a service.", "error");
+                      return;
+                    }
+                    setStep(5);
+                  }}
                 >
                   Next
                   <ArrowRight size={16} />
@@ -2409,24 +2645,25 @@ function NewIntake(props: {
                     </section>
                   )}
 
-                  <label className="intake-field intake-quotation-notes">
-                    <span>Notes to Customer <small>(Optional)</small></span>
-                    <textarea value={quotationNotes} onChange={(event) => setQuotationNotes(event.target.value)} placeholder="Add any special notes, warranty info, or terms..." rows={3} />
-                  </label>
+                  <div style={{ display: "flex", gap: "14px", alignItems: "flex-start", marginTop: "10px" }}>
+                    <label className="intake-field intake-quotation-notes" style={{ flex: 1, minWidth: 0 }}>
+                      <span>Notes to Customer <small>(Optional)</small></span>
+                      <textarea value={quotationNotes} onChange={(event) => setQuotationNotes(event.target.value)} placeholder="Add any special notes, warranty info, or terms..." rows={2} />
+                    </label>
+                    <label className="intake-field" style={{ width: "160px", flexShrink: 0 }}>
+                      <span>Discount (QAR) <small>(Optional)</small></span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={quotationSubtotal}
+                        step="0.01"
+                        value={quotationDiscount}
+                        onChange={(event) => setQuotationDiscount(Math.min(quotationSubtotal, Math.max(0, Number(event.target.value) || 0)))}
+                        placeholder="0.00"
+                      />
+                    </label>
+                  </div>
                 </div>
-
-                <aside className="intake-quotation-summary">
-                  <h3>Quotation Summary</h3>
-                  <div><span><KeyRound size={14} />Parts Total</span><strong>{currency(partsTotal)}</strong></div>
-                  <div><span><Wrench size={14} />Labour Total</span><strong>{currency(labourTotal)}</strong></div>
-                  <div><span><FileText size={14} />Additional Charges</span><strong>{currency(additionalTotal)}</strong></div>
-                  <div className="intake-quotation-subtotal"><span>Subtotal</span><strong>{currency(quotationSubtotal)}</strong></div>
-                  <label className="intake-quotation-discount">
-                    <span>Discount</span>
-                    <span><input type="number" min="0" max={quotationSubtotal} step="0.01" value={quotationDiscount} onChange={(event) => setQuotationDiscount(Math.min(quotationSubtotal, Math.max(0, Number(event.target.value) || 0)))} /><b>QAR</b></span>
-                  </label>
-                  <div className="intake-quotation-total"><strong>Total (QAR)</strong><strong>{currency(quotationTotal)}</strong></div>
-                </aside>
               </div>
 
               <div className="intake-form-footer">
@@ -3007,35 +3244,19 @@ function NewIntake(props: {
           <article className="intake-preview-paper">
             <header className="intake-paper-header" style={{ alignItems: "flex-start", paddingTop: "0px", paddingBottom: "12px", borderBottom: "2px solid #0f172a" }}>
               <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
-                      docSettings.logoUrl.startsWith("data:")
+                      (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                         ? docSettings.logoUrl
-                        : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                        : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
                     alt="Company Logo"
-                    style={{ height: "48px", width: "auto", objectFit: "contain", display: "block" }}
+                    style={{ height: "46px", width: "46px", objectFit: "contain", display: "block", borderRadius: "8px" }}
                     onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
+                      (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
-                ) : (
-                  <div style={{
-                    width: "44px",
-                    height: "44px",
-                    borderRadius: "8px",
-                    background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                    color: "#f97316",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 900,
-                    fontSize: "18px",
-                    border: "1px solid #334155"
-                  }}>
-                    {((docSettings?.garageName || "GC").substring(0, 2)).toUpperCase()}
-                  </div>
                 )}
                 <div>
                   <strong style={{ fontSize: "15px", fontWeight: 800, color: "#0f172a", display: "block", lineHeight: 1.2 }}>
@@ -3101,9 +3322,11 @@ function NewIntake(props: {
               <section>
                 <h3>Vehicle Details</h3>
                 <strong>{vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || "Vehicle"}</strong>
-                {vehicle.carName && <span>{vehicle.make} {vehicle.model}</span>}
+                {vehicle.make && <span>Make: {vehicle.make}</span>}
+                <span>Model: {vehicle.model || "—"}</span>
                 <span>Plate No: {vehicle.plateNumber || "TBD"}</span>
                 <span>Year: {vehicle.year || "—"}</span>
+                {(vehicle.vin || vehicle.chassisNumber) && <span>VIN: {vehicle.vin || vehicle.chassisNumber}</span>}
                 <span>Mileage: {vehicle.mileage ? `${vehicle.mileage} KM` : "—"}</span>
                 <span>Color: {vehicle.color || "—"}</span>
               </section>
@@ -3261,12 +3484,12 @@ function NewIntake(props: {
                 </>
               ) : documentType === "Quotation" ? (
                 <>
-                  <p>This is a quotation and not a tax invoice.</p>
+                  <p style={{ whiteSpace: "pre-line" }}>{docSettings?.quotationFooterNotes || "This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization."}</p>
                   <p>Valid until {formatDate(quotationValidUntil)} ({quoteValidityDays} days).</p>
                 </>
               ) : (
                 <>
-                  <p>This is an estimate. Final charges may vary after inspection.</p>
+                  <p style={{ whiteSpace: "pre-line" }}>{docSettings?.quotationFooterNotes || "This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization."}</p>
                   <p>Approved work will be carried out as per customer confirmation.</p>
                 </>
               )}

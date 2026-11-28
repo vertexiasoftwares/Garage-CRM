@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('desktopApp', {
     try {
       if (typeof factor === 'number' && factor > 0.2 && factor < 4) {
         webFrame.setZoomFactor(factor);
+        ipcRenderer.invoke('set-desktop-zoom', factor).catch(() => {});
       }
     } catch (e) {
       console.warn('Failed to set zoom factor:', e);
@@ -30,6 +31,7 @@ contextBridge.exposeInMainWorld('desktopApp', {
       return 1;
     }
   },
+  getSavedZoom: () => ipcRenderer.invoke('get-desktop-zoom'),
   isElectron: true,
   ...printerApi,
 });

@@ -19,7 +19,7 @@ const invoiceSchema = new mongoose.Schema(
     invoiceId: { type: String, unique: true },              // e.g. INV-00152
     customer: { type: String, required: true, trim: true },
     customerId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Customer',
       default: null,
     },
@@ -27,7 +27,7 @@ const invoiceSchema = new mongoose.Schema(
     email: { type: String, default: '' },
     vehicle: { type: String, required: true },
     vehicleId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Vehicle',
       default: null,
     },
@@ -83,4 +83,6 @@ invoiceSchema.pre('save', function () {
   this.total = Math.max(0, this.amount - this.discount + this.vat);
 });
 
-module.exports = mongoose.model('Invoice', invoiceSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Invoice', invoiceSchema);
+module.exports = createModelProxy('Invoice', defaultModel, invoiceSchema);

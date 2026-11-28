@@ -65,7 +65,7 @@ const workOrderSchema = new mongoose.Schema(
     estimatedDate: { type: String, default: '' },
     mechanic: { type: String, default: '' },
     mechanicId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Mechanic',
       default: null,
     },
@@ -74,7 +74,7 @@ const workOrderSchema = new mongoose.Schema(
     // Customer info (denormalized for display)
     customer: { type: String, default: '' },
     customerId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Customer',
       default: null,
     },
@@ -83,7 +83,7 @@ const workOrderSchema = new mongoose.Schema(
     // Vehicle info (denormalized for display)
     vehicle: { type: String, default: '' },
     vehicleId: {
-      type: mongoose.Schema.Types.ObjectId,
+      type: mongoose.Schema.Types.Mixed,
       ref: 'Vehicle',
       default: null,
     },
@@ -109,4 +109,6 @@ const workOrderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('WorkOrder', workOrderSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('WorkOrder', workOrderSchema);
+module.exports = createModelProxy('WorkOrder', defaultModel, workOrderSchema);

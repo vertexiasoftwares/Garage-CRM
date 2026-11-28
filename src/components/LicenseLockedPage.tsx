@@ -123,10 +123,12 @@ export default function LicenseLockedPage({
 
   return (
     <div
+      className="w-full h-full min-h-0 flex-1 flex flex-col items-center justify-center p-6 overflow-y-auto"
       style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 999999,
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        minHeight: '100%',
         background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #fff7ed 100%)',
         color: '#0f172a',
         display: 'flex',
@@ -172,6 +174,7 @@ export default function LicenseLockedPage({
           zIndex: 1,
           width: '100%',
           maxWidth: '680px',
+          margin: 'auto',
           background: '#ffffff',
           border: '1px solid #e2e8f0',
           borderRadius: '16px',

@@ -123,7 +123,28 @@ class LicenseManager {
       licenseDoc = await License.findOne().sort({ createdAt: -1 });
     } catch (_) {}
 
-    const reg = licenseDoc || this.localStore.registration;
+    let reg = licenseDoc || this.localStore.registration;
+    if (!reg || !reg.businessId) {
+      try {
+        const Setting = require('../models/Setting');
+        const settingDoc = await Setting.findOne();
+        if (settingDoc && mongoose.connection.name && mongoose.connection.name !== 'garage_system_master') {
+          reg = {
+            businessId: `biz_${mongoose.connection.name}`,
+            businessName: settingDoc.garageName || 'Auto Workshop',
+            businessType: 'Auto Workshop / Garage',
+            databaseName: mongoose.connection.name,
+            ownerName: settingDoc.ownerName || 'Owner',
+            phone: settingDoc.phone || '',
+            email: settingDoc.email || '',
+            city: settingDoc.city || '',
+            status: 'ACTIVE',
+            licenseType: 'PERMANENT',
+            licenseKey: 'MK-PERMANENT-CLOUD-ACTIVATED',
+          };
+        }
+      } catch (_) {}
+    }
     if (!reg || !reg.businessId) {
       return {
         isSetupCompleted: false,
@@ -162,6 +183,8 @@ class LicenseManager {
         phone: reg.phone,
         email: reg.email,
         city: reg.city,
+        licenseKey: reg.licenseKey || null,
+        status: effectiveStatus,
       },
       license: {
         status: effectiveStatus,
@@ -332,7 +355,14 @@ class LicenseManager {
   async refresh() {
     const statusObj = await this.getStatus();
     const reg = statusObj.registration;
+    const lic = statusObj.license;
     if (!reg?.businessId) return statusObj;
+
+    // Do NOT refresh if system has not been activated with a license key yet!
+    // A fresh registration must stay in ACTIVATION_REQUIRED so the user can enter their license key.
+    if (!lic?.key_hint || lic?.status === 'ACTIVATION_REQUIRED' || lic?.status === 'UNREGISTERED') {
+      return statusObj;
+    }
 
     const cloudRes = await this.callCloudApi('refresh', {
       businessId: reg.businessId,

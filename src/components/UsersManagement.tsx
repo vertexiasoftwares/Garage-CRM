@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { authService, type AuthUser, ALL_CRM_TABS } from '../services/authService';
 import { CustomDropdown } from './CustomDropdown';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 const TAB_ICON_MAP: Record<string, LucideIcon> = {
   'Dashboard': Home,
@@ -92,6 +93,8 @@ export default function UsersManagement({ notify }: UsersManagementProps) {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [userToDelete, setUserToDelete] = useState<AuthUser | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -229,7 +232,13 @@ export default function UsersManagement({ notify }: UsersManagementProps) {
     setBusy(true);
     try {
       if (editingUser) {
-        await authService.updateUser(editingUser.id, {
+        const targetId = editingUser._id || editingUser.id;
+        if (!targetId || targetId === 'undefined') {
+          setError('User ID is missing. Cannot update user.');
+          setBusy(false);
+          return;
+        }
+        await authService.updateUser(targetId, {
           fullName: formData.fullName.trim(),
           role: formData.role,
           allowedTabs: formData.role === 'owner' ? ALL_CRM_TABS : formData.allowedTabs,
@@ -261,21 +270,34 @@ export default function UsersManagement({ notify }: UsersManagementProps) {
     }
   };
 
-  const handleDelete = async (user: AuthUser) => {
+  const handleDelete = (user: AuthUser) => {
     if (user.role === 'owner') {
-      alert('The Owner account cannot be deleted.');
+      if (notify) notify('The Owner account cannot be deleted.');
       return;
     }
-    if (!window.confirm(`Are you sure you want to delete user "${user.fullName}" (@${user.username})?`)) {
-      return;
-    }
+    setUserToDelete(user);
+  };
 
+  const handleConfirmDelete = async () => {
+    if (!userToDelete) return;
+    setIsDeleting(true);
     try {
-      await authService.deleteUser(user.id);
-      if (notify) notify(`User "${user.fullName}" deleted successfully.`);
+      const targetId = userToDelete._id || userToDelete.id;
+      if (!targetId || targetId === 'undefined') {
+        if (notify) notify('User ID is missing. Cannot delete user.');
+        return;
+      }
+      await authService.deleteUser(targetId);
+      if (notify) notify(`User "${userToDelete.fullName}" (@${userToDelete.username}) deleted successfully.`);
+      if (selectedId === targetId) {
+        setSelectedId('');
+      }
+      setUserToDelete(null);
       await loadUsers();
     } catch (err: any) {
-      alert(err.message || 'Failed deleting user.');
+      if (notify) notify(err.message || 'Failed deleting user.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -1381,6 +1403,15 @@ export default function UsersManagement({ notify }: UsersManagementProps) {
         </div>,
         document.body
       )}
+
+      <ConfirmDeleteModal
+        isOpen={!!userToDelete}
+        itemType="Staff User"
+        itemId={userToDelete ? `${userToDelete.fullName} (@${userToDelete.username})` : ''}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setUserToDelete(null)}
+        isDeleting={isDeleting}
+      />
     </main>
   );
 }

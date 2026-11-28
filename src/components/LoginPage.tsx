@@ -11,9 +11,11 @@ import {
   ClipboardList,
   CarFront,
   RotateCcw,
+  Cloud,
 } from 'lucide-react';
 import { authService, type AuthUser } from '../services/authService';
 import { licenseService } from '../services/licenseService';
+import { useToast } from '../context/ToastContext';
 
 interface LoginPageProps {
   garageName?: string;
@@ -34,21 +36,44 @@ export default function LoginPage({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [isRemoteMode, setIsRemoteMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { showToast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !password) return;
+    if (!username.trim() || !password) {
+      showToast('Please enter both username and password.', 'warning');
+      return;
+    }
 
     setBusy(true);
     setError('');
 
     try {
-      const user = await authService.login(username.trim(), password);
-      onLogin(user);
+      if (isRemoteMode) {
+        const { user } = await authService.loginRemote(username.trim(), password);
+        showToast('Login successful! Welcome to ' + ((user as any).garageName || garageName), 'success');
+        onLogin(user);
+      } else {
+        const user = await authService.login(username.trim(), password);
+        showToast('Login successful! Welcome to ' + garageName, 'success');
+        onLogin(user);
+      }
     } catch (err: any) {
-      setError(err.message || 'Invalid username or password.');
+      const msg = err?.message || 'Invalid username or password.';
+      if (msg.toLowerCase().includes('failed to fetch')) {
+        const errMsg = 'Connecting to workshop server... Please wait a moment and try again.';
+        setError(errMsg);
+        showToast(errMsg, 'error');
+      } else {
+        setError(msg);
+        showToast(msg, 'error');
+        if (msg.toLowerCase().includes('activation') && onOpenActivation) {
+          setTimeout(() => onOpenActivation(), 1200);
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -107,11 +132,24 @@ export default function LoginPage({
           
           {/* Logo & Brand Header */}
           <div className="mb-10 flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white overflow-hidden shadow-sm p-2">
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-xl overflow-hidden shadow-lg border border-orange-400/30"
+              style={{
+                background: 'linear-gradient(135deg, #ff631c 0%, #ea580c 100%)',
+                padding: 0,
+              }}
+            >
               {garageLogo ? (
-                <img src={garageLogo} alt={garageName} className="h-full w-full object-contain" />
+                <img
+                  src={garageLogo}
+                  alt={garageName}
+                  className="h-full w-full object-cover rounded-xl"
+                  onError={(e) => {
+                    (e.target as HTMLElement).style.display = 'none';
+                  }}
+                />
               ) : (
-                <Wrench size={24} className="text-[#f95932]" />
+                <Wrench size={24} className="text-white" />
               )}
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">{garageName}</h1>
@@ -171,27 +209,115 @@ export default function LoginPage({
       <div className="w-full h-full min-h-0 flex flex-col justify-center items-center overflow-y-auto p-6 sm:p-10 lg:p-16 bg-white">
         <div className="w-full max-w-md mx-auto my-auto py-8">
           
-          <div className="mb-8">
+          <div className="mb-6">
             <div className="mb-4 flex items-center gap-3 lg:hidden">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-[#f95932] border border-orange-200/60">
-                <Wrench size={22} />
+              <div
+                className="flex h-11 w-11 items-center justify-center rounded-xl overflow-hidden shadow-md"
+                style={{
+                  background: 'linear-gradient(135deg, #ff631c 0%, #ea580c 100%)',
+                  padding: 0,
+                }}
+              >
+                {garageLogo ? (
+                  <img
+                    src={garageLogo}
+                    alt={garageName}
+                    className="h-full w-full object-cover rounded-xl"
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <Wrench size={22} className="text-white" />
+                )}
               </div>
               <div>
                 <strong className="text-base font-bold text-slate-900 block leading-tight">{garageName}</strong>
                 <span className="text-xs text-slate-500">Workshop Management CRM</span>
               </div>
             </div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#f95932]">
-              Secure Workshop Access
+
+            {/* Mode Switcher: Local Workshop vs Existing Cloud Garage */}
+            <div className="flex rounded-xl bg-slate-100 p-1 mb-5 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  if (isRemoteMode) {
+                    setIsRemoteMode(false);
+                    setError('');
+                    showToast('Switched to Local Workshop login.', 'info');
+                  }
+                }}
+                className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg transition cursor-pointer ${
+                  !isRemoteMode
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                Local Workshop
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isRemoteMode) {
+                    setIsRemoteMode(true);
+                    setError('');
+                    showToast('Switched to Existing Cloud Garage login.', 'info');
+                  }
+                }}
+                className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                  isRemoteMode
+                    ? 'bg-[#f95932] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#f95932]'
+                }`}
+              >
+                <Cloud size={14} />
+                <span>Existing Cloud Garage</span>
+              </button>
+            </div>
+
+            {isRemoteMode ? (
+              <div className="mb-4 p-3.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-300 flex items-start gap-2.5">
+                <ShieldCheck size={20} className="text-emerald-600 flex-shrink-0 mt-0.5" />
+                <div className="text-xs text-emerald-950">
+                  <strong className="block font-bold">Isolated Guest Garage Mode</strong>
+                  <span>Access your workshop from this PC. Your sales, settings &amp; logo will load directly from Atlas Cloud. Nothing will be saved locally to protect both your data and this host computer.</span>
+                </div>
+              </div>
+            ) : null}
+
+            <p className="mb-1 text-xs font-semibold uppercase tracking-[0.2em] text-[#f95932]">
+              {isRemoteMode ? 'Remote Cloud Access' : 'Secure Workshop Access'}
             </p>
-            <h2 className="text-3xl font-extrabold tracking-tight text-slate-900">Welcome back</h2>
-            <p className="mt-2 text-sm text-slate-500">Sign in to manage your workshop bays &amp; billing.</p>
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              {isRemoteMode ? 'Log In to Your Cloud Garage' : 'Welcome back'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {isRemoteMode
+                ? 'Enter your master owner credentials to load your workshop from MongoDB Atlas.'
+                : 'Sign in to manage your workshop bays & billing.'}
+            </p>
           </div>
 
           {error && (
-            <div className="p-3.5 mb-6 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
-              <span>{error}</span>
+            <div className="p-3.5 mb-6 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+                <span className="font-medium leading-relaxed">{error}</span>
+              </div>
+              {(error.toLowerCase().includes('existing cloud garage') || error.toLowerCase().includes('another garage')) && !isRemoteMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRemoteMode(true);
+                    setError('');
+                  }}
+                  className="mt-1 self-start px-3 py-1.5 rounded-lg bg-[#f95932] text-white font-bold text-xs hover:bg-[#ea4e28] transition shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Cloud size={13} />
+                  <span>Switch to Existing Cloud Garage →</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -264,7 +390,12 @@ export default function LoginPage({
               className="w-full py-3.5 px-4 rounded-xl font-bold text-white bg-[#f95932] hover:bg-[#ea4e28] transition shadow-lg shadow-orange-500/20 flex items-center justify-center gap-2 text-sm disabled:opacity-50 cursor-pointer active:scale-[0.99] mt-2"
             >
               {busy ? (
-                <span>Signing In...</span>
+                <span>{isRemoteMode ? 'Connecting to Cloud Garage...' : 'Signing In...'}</span>
+              ) : isRemoteMode ? (
+                <>
+                  <Cloud size={17} />
+                  <span>Open My Cloud Garage →</span>
+                </>
               ) : (
                 <>
                   <LogIn size={17} />

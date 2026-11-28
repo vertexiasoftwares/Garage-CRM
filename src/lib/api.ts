@@ -3,16 +3,39 @@
  * Connects frontend directly to Express backend + MongoDB Atlas
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+function getApiBaseUrl(): string {
+  if (typeof window !== 'undefined' && (window as any).__GARAGE_CONFIG__?.apiUrl) {
+    return (window as any).__GARAGE_CONFIG__.apiUrl;
+  }
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== 'undefined' && window.location) {
+    if (window.location.protocol.startsWith('http')) {
+      return '/api';
+    }
+  }
+  return 'http://127.0.0.1:5000/api';
+}
+
+const API_BASE_URL = {
+  toString() {
+    return getApiBaseUrl();
+  }
+};
 
 /**
  * Standard HTTP Request helper
  */
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const url = `${API_BASE_URL}${endpoint}`;
-  const headers = {
+  const url = `${getApiBaseUrl()}${endpoint}`;
+  let token: string | null = null;
+  try {
+    token = sessionStorage.getItem('garage_crm_remote_token_v1') || localStorage.getItem('garage_crm_token_v1');
+  } catch (_) {}
+
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers || {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...((options.headers as Record<string, string>) || {}),
   };
 
   try {
@@ -20,6 +43,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     const json = await response.json();
 
     if (!response.ok) {
+      if (response.status === 401 && (json.code === 'AUTH_TOKEN_EXPIRED' || json.code === 'AUTH_INVALID_TOKEN')) {
+        try {
+          sessionStorage.removeItem('garage_crm_remote_token_v1');
+          localStorage.removeItem('garage_crm_token_v1');
+        } catch (_) {}
+      }
       throw new Error(json.message || `Request failed with status ${response.status}`);
     }
 

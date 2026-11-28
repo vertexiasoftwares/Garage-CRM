@@ -98,12 +98,19 @@ function WorkOrders(props: {
       maximumFractionDigits: 2,
     })}`;
 
-  const [orders, setOrders] = useState<WorkOrder[]>([]);
+  const [orders, setOrders] = useState<WorkOrder[]>(() => {
+    try {
+      const saved = localStorage.getItem("garage_crm_work_orders_v1");
+      return saved ? JSON.parse(saved) : [];
+    } catch (_) {
+      return [];
+    }
+  });
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [mechanicFilter, setMechanicFilter] = useState("All Mechanics");
-  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ type: 'today' });
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ type: 'all' });
   const [page, setPage] = useState(1);
 
   // Selected Order Edit States
@@ -155,17 +162,21 @@ function WorkOrders(props: {
 
   const fetchOrders = () => {
     workOrdersApi
-      .getAll({ limit: 100 })
+      .getAll({ limit: 500 })
       .then((res) => {
         const data = (res.data || []) as WorkOrder[];
         const seen = new Set<string>();
         const dedupedData = data.filter((item: any) => {
-          const key = `${item.customer}_${item.vehicle}_${item.plate}_${item.service}`.toLowerCase();
-          if (seen.has(key)) return false;
-          seen.add(key);
+          const id = (item.workOrderId || item.id || "").toLowerCase().trim();
+          if (!id) return true;
+          if (seen.has(id)) return false;
+          seen.add(id);
           return true;
         });
         setOrders(dedupedData);
+        try {
+          localStorage.setItem("garage_crm_work_orders_v1", JSON.stringify(dedupedData));
+        } catch (_) {}
         if (dedupedData.length > 0 && !selectedId) {
           setSelectedId(dedupedData[0].id || dedupedData[0].workOrderId || "");
         }
@@ -177,6 +188,10 @@ function WorkOrders(props: {
 
   useEffect(() => {
     fetchOrders();
+
+    const handleOrdersUpdated = () => fetchOrders();
+    window.addEventListener("garage_work_orders_updated", handleOrdersUpdated);
+    window.addEventListener("focus", handleOrdersUpdated);
 
     const loadMechanics = () => {
       try {
@@ -207,6 +222,8 @@ function WorkOrders(props: {
     window.addEventListener("storage", loadMechanics);
     window.addEventListener("focus", loadMechanics);
     return () => {
+      window.removeEventListener("garage_work_orders_updated", handleOrdersUpdated);
+      window.removeEventListener("focus", handleOrdersUpdated);
       window.removeEventListener("garage_mechanics_updated", loadMechanics);
       window.removeEventListener("storage", loadMechanics);
       window.removeEventListener("focus", loadMechanics);
@@ -466,14 +483,14 @@ function WorkOrders(props: {
             <table className="quote-management-table">
               <thead>
                 <tr>
-                  <th>#</th>
-                  <th>Work Order ID</th>
-                  <th>Customer</th>
-                  <th>Vehicle &amp; Plate</th>
-                  <th>Service</th>
-                  <th>Mechanic</th>
-                  <th>Status</th>
-                  <th>Total (QAR)</th>
+                  <th style={{ width: "35px" }}>#</th>
+                  <th style={{ width: "115px" }}>Work Order ID</th>
+                  <th style={{ width: "135px" }}>Customer</th>
+                  <th style={{ width: "185px", minWidth: "160px" }}>Vehicle &amp; Plate</th>
+                  <th style={{ width: "165px", minWidth: "140px" }}>Service</th>
+                  <th style={{ width: "115px" }}>Mechanic</th>
+                  <th style={{ width: "115px" }}>Status</th>
+                  <th style={{ width: "110px", textAlign: "right" }}>Total (QAR)</th>
                 </tr>
               </thead>
               <tbody>
@@ -511,7 +528,9 @@ function WorkOrders(props: {
                           </span>
                         </div>
                       </td>
-                      <td>{order.service || "General Service"}</td>
+                      <td style={{ minWidth: "140px", maxWidth: "200px", wordBreak: "break-word", lineHeight: 1.35 }}>
+                        {order.service || "General Service"}
+                      </td>
                       <td>{order.mechanic || "Unassigned"}</td>
                       <td>
                         <span
@@ -1075,35 +1094,19 @@ function WorkOrders(props: {
             {/* Tax Invoice Document Header */}
             <div className="tax-invoice-header">
               <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
-                      docSettings.logoUrl.startsWith("data:")
+                      (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                         ? docSettings.logoUrl
-                        : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                        : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
                     alt="Company Logo"
-                    style={{ height: "46px", width: "auto", objectFit: "contain" }}
+                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
                     onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
+                      (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
-                ) : (
-                  <div style={{
-                    width: "44px",
-                    height: "44px",
-                    borderRadius: "8px",
-                    background: "linear-gradient(135deg, #0f172a, #1e293b)",
-                    color: "#f97316",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 900,
-                    fontSize: "18px",
-                    border: "1px solid #334155"
-                  }}>
-                    {((docSettings?.garageName || "GC").substring(0, 2)).toUpperCase()}
-                  </div>
                 )}
                 <div>
                   <h2>{(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}</h2>
@@ -1193,7 +1196,7 @@ function WorkOrders(props: {
             <div className="tax-invoice-totals" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: "11px", color: "#475569" }}>
                 <p style={{ margin: "0 0 3px", fontWeight: 600, color: "#0f172a" }}>Workshop Gate Exit Terms:</p>
-                <p style={{ margin: 0 }}>This document confirms vehicle clearance to depart workshop premises. Handover is complete.</p>
+                <p style={{ margin: 0 }}>{docSettings?.gatePassDisclaimer || "This document confirms vehicle clearance to depart workshop premises. Handover is complete."}</p>
               </div>
               <div className="totals-box" style={{ minWidth: "210px" }}>
                 <div className="total-row grand" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "10px" }}>
@@ -1231,33 +1234,19 @@ function WorkOrders(props: {
             {/* Tax Invoice Document Header */}
             <div className="tax-invoice-header">
               <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {docSettings?.showLogoOnPrint !== false && docSettings?.logoUrl ? (
+                {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
-                      docSettings.logoUrl.startsWith("data:")
+                      (docSettings?.logoUrl && docSettings.logoUrl.startsWith("data:"))
                         ? docSettings.logoUrl
-                        : `${import.meta.env.BASE_URL}${docSettings.logoUrl}`
+                        : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
                     alt="Company Logo"
-                    style={{ height: "46px", width: "auto", objectFit: "contain", borderRadius: "4px" }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      height: "44px",
-                      width: "44px",
-                      borderRadius: "6px",
-                      background: "#0f2942",
-                      color: "#ffffff",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: 800,
-                      fontSize: "14px",
+                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
-                  >
-                    {(docSettings?.garageName || "GARAGE").slice(0, 2).toUpperCase()}
-                  </div>
+                  />
                 )}
                 <div>
                   <h2 style={{ margin: "0 0 2px", fontSize: "16px", fontWeight: 800, color: "#0f2942" }}>
@@ -1378,7 +1367,7 @@ function WorkOrders(props: {
             <div className="tax-invoice-footer">
               <div>
                 <p className="thank-you">Thank you for your business!</p>
-                <p className="warranty">Warranty valid for 30 days or 1,000 km from service date.</p>
+                <p className="warranty">{docSettings?.invoiceFooterNotes || "Warranty valid for 30 days or 1,000 km from service date."}</p>
               </div>
               <div className="signature-box">
                 <div className="signature-line" />

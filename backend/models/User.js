@@ -73,5 +73,7 @@ UserSchema.methods.verifyPassword = function (candidatePassword) {
   return UserSchema.statics.verifyPassword(candidatePassword, this.salt, this.passwordHash);
 };
 
-module.exports = mongoose.model('User', UserSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('User', UserSchema);
+module.exports = createModelProxy('User', defaultModel, UserSchema);
 

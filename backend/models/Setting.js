@@ -122,6 +122,10 @@ const SettingSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    quotationFooterNotes: {
+      type: String,
+      default: 'This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization.',
+    },
     invoiceFooterNotes: {
       type: String,
       default: '',
@@ -184,5 +188,7 @@ const SettingSchema = new mongoose.Schema(
   }
 );
 
-module.exports = mongoose.model('Setting', SettingSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Setting', SettingSchema);
+module.exports = createModelProxy('Setting', defaultModel, SettingSchema);
 

@@ -64,4 +64,6 @@ customerSchema.pre('save', function () {
   }
 });
 
-module.exports = mongoose.model('Customer', customerSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Customer', customerSchema);
+module.exports = createModelProxy('Customer', defaultModel, customerSchema);

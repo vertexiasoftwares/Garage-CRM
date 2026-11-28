@@ -57,4 +57,6 @@ const vehicleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-module.exports = mongoose.model('Vehicle', vehicleSchema);
+const { createModelProxy } = require('../utils/tenantModels');
+const defaultModel = mongoose.model('Vehicle', vehicleSchema);
+module.exports = createModelProxy('Vehicle', defaultModel, vehicleSchema);

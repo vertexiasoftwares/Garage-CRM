@@ -34,6 +34,7 @@ import { calculateTotals } from '../lib/billing';
 import { partsApi, transactionsApi, customersApi, invoicesApi } from '../lib/api';
 import { getNextInvoiceId, commitInvoiceId } from '../lib/sequence';
 import { CustomDropdown } from './CustomDropdown';
+import { authService } from '../services/authService';
 
 export type Product = {
   id: string | number;
@@ -135,9 +136,21 @@ const validCustomer = (value: unknown): value is Customer =>
   typeof value === 'object' &&
   typeof (value as Record<string, unknown>).name === 'string';
 
+function getPosInvoicesKey(): string {
+  return authService.isRemoteSession() ? 'garage-remote-pos-invoices' : 'garage-pos-invoices';
+}
+
+function getPosReturnsKey(): string {
+  return authService.isRemoteSession() ? 'garage-remote-pos-returns' : 'garage-pos-returns';
+}
+
+function getPosStorage(): Storage {
+  return authService.isRemoteSession() ? sessionStorage : localStorage;
+}
+
 function readInvoices(): Invoice[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem('garage-pos-invoices') || 'null');
+    const value: unknown = JSON.parse(getPosStorage().getItem(getPosInvoicesKey()) || 'null');
     return Array.isArray(value) &&
       value.every(
         item =>
@@ -159,7 +172,7 @@ function readInvoices(): Invoice[] {
 
 function readReturns(): ReturnRecord[] {
   try {
-    const val = JSON.parse(localStorage.getItem('garage-pos-returns') || '[]');
+    const val = JSON.parse(getPosStorage().getItem(getPosReturnsKey()) || '[]');
     return Array.isArray(val) ? val : [];
   } catch {
     return [];
@@ -505,7 +518,7 @@ export default function PosBilling({
     };
     const updated = [invoice, ...invoices];
     try {
-      localStorage.setItem('garage-pos-invoices', JSON.stringify(updated));
+      getPosStorage().setItem(getPosInvoicesKey(), JSON.stringify(updated));
       localStorage.removeItem('garage-pos-draft');
     } catch {
       notify('Invoice created for this session; browser storage is unavailable.');
@@ -732,7 +745,7 @@ export default function PosBilling({
     const updatedReturns = [newReturn, ...returns];
     setReturns(updatedReturns);
     try {
-      localStorage.setItem('garage-pos-returns', JSON.stringify(updatedReturns));
+      getPosStorage().setItem(getPosReturnsKey(), JSON.stringify(updatedReturns));
     } catch {}
 
     // Check if fully returned or partially returned
@@ -752,7 +765,7 @@ export default function PosBilling({
     );
     setInvoices(updatedInvoices);
     try {
-      localStorage.setItem('garage-pos-invoices', JSON.stringify(updatedInvoices));
+      getPosStorage().setItem(getPosInvoicesKey(), JSON.stringify(updatedInvoices));
     } catch {}
 
     // Reset return quantities

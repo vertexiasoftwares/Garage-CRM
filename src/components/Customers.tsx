@@ -49,8 +49,19 @@ const money = (value: number) => `QAR ${value.toLocaleString("en-US", { minimumF
 const statusClass: Record<CustomerStatus, string> = { Active: "active", VIP: "vip", Inactive: "inactive", Corporate: "corporate" };
 const typeClass: Record<CustomerType, string> = { Individual: "individual", Fleet: "fleet", Corporate: "corporate" };
 
+const LOCAL_STORAGE_CUSTOMERS_KEY = "garage_crm_customers_v1";
+
 function Customers({ notify, onCreateWorkOrder: _onCreateWorkOrder, refreshTrigger }: { notify: (message: string) => void; onAdd?: () => void; onCreateWorkOrder?: () => void; refreshTrigger?: number }) {
-  const [customers, setCustomers] = useState(initialCustomers);
+  const [customers, setCustomers] = useState<Customer[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_STORAGE_CUSTOMERS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (_) {}
+    return initialCustomers;
+  });
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All Customer Types");
@@ -59,14 +70,107 @@ function Customers({ notify, onCreateWorkOrder: _onCreateWorkOrder, refreshTrigg
   const [page, setPage] = useState(1);
   const [viewInfoTarget, setViewInfoTarget] = useState<ViewInfoTarget | null>(null);
 
-  useEffect(() => {
-    customersApi.getAll({ limit: 200 })
+  const fetchAndMergeCustomers = () => {
+    let localCustomers: Customer[] = [];
+    try {
+      const saved = localStorage.getItem(LOCAL_STORAGE_CUSTOMERS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) localCustomers = parsed;
+      }
+    } catch (_) {}
+
+    // Also extract any customers from quotations in localStorage to guarantee zero loss
+    try {
+      const savedQuotes = localStorage.getItem("garage_crm_quotations_v1");
+      if (savedQuotes) {
+        const parsedQ = JSON.parse(savedQuotes);
+        if (Array.isArray(parsedQ)) {
+          parsedQ.forEach((q: any) => {
+            const qCust = (q.customer || "").trim();
+            if (qCust && qCust !== "Customer" && qCust !== "Walk-in Customer") {
+              const exists = localCustomers.some(
+                (c) => c.name?.toLowerCase() === qCust.toLowerCase()
+              );
+              if (!exists) {
+                const todayStr = q.date || new Date().toLocaleDateString("en-GB");
+                localCustomers.unshift({
+                  id: `CUST-${Math.floor(1000 + Math.random() * 9000)}`,
+                  name: qCust,
+                  initials: qCust.split(" ").map((p: string) => p[0]).join("").toUpperCase(),
+                  phone: q.phone || "N/A",
+                  email: q.email || "",
+                  address: q.address || "Doha, Qatar",
+                  type: "Individual",
+                  vehicleCount: 1,
+                  lastVisit: todayStr,
+                  totalSpent: Number(q.amount) || 0,
+                  status: "Active",
+                  vehicles: q.vehicle ? [{ model: q.vehicle, year: q.year || "2024", plate: q.plate || "TBD", lastService: todayStr }] : [],
+                  history: [],
+                  notes: "Created via Quotation intake",
+                });
+              }
+            }
+          });
+        }
+      }
+    } catch (_) {}
+
+    customersApi.getAll({ limit: 300 })
       .then((res) => {
-        setCustomers(res.data || []);
+        const apiList = res.data || [];
+        const mergedList: Customer[] = [...localCustomers];
+
+        apiList.forEach((c: any) => {
+          const idKey = (c.customerId || c.id || c._id || "").toLowerCase();
+          const nameKey = (c.name || "").toLowerCase();
+          
+          const idx = mergedList.findIndex((item) => 
+            (idKey && (item.id || "").toLowerCase() === idKey) ||
+            (nameKey && (item.name || "").toLowerCase() === nameKey)
+          );
+
+          const mergedCust: Customer = {
+            id: c.customerId || c.id || c._id || (idx >= 0 ? mergedList[idx].id : `CUST-${Math.floor(1000 + Math.random() * 9000)}`),
+            name: c.name || (idx >= 0 ? mergedList[idx].name : "Customer"),
+            initials: c.initials || (idx >= 0 ? mergedList[idx].initials : (c.name ? c.name.split(" ").map((p: string) => p[0]).join("").toUpperCase() : "CU")),
+            phone: c.phone || (idx >= 0 ? mergedList[idx].phone : "N/A"),
+            email: c.email || (idx >= 0 ? mergedList[idx].email : ""),
+            address: c.address || (idx >= 0 ? mergedList[idx].address : ""),
+            type: c.type || (idx >= 0 ? mergedList[idx].type : "Individual"),
+            vehicleCount: typeof c.vehicleCount === "number" ? c.vehicleCount : (c.vehicles?.length || (idx >= 0 ? mergedList[idx].vehicleCount : 0)),
+            lastVisit: c.lastVisit || (idx >= 0 ? mergedList[idx].lastVisit : (c.createdAt ? new Date(c.createdAt).toLocaleDateString("en-GB") : new Date().toLocaleDateString("en-GB"))),
+            totalSpent: typeof c.totalSpent === "number" ? c.totalSpent : (idx >= 0 ? mergedList[idx].totalSpent : 0),
+            status: c.status || (idx >= 0 ? mergedList[idx].status : "Active"),
+            vehicles: c.vehicles || (idx >= 0 ? mergedList[idx].vehicles : []),
+            history: c.history || (idx >= 0 ? mergedList[idx].history : []),
+            notes: c.notes || (idx >= 0 ? mergedList[idx].notes : ""),
+          };
+
+          if (idx >= 0) {
+            mergedList[idx] = { ...mergedList[idx], ...mergedCust };
+          } else {
+            mergedList.push(mergedCust);
+          }
+        });
+
+        setCustomers(mergedList);
+        try {
+          localStorage.setItem(LOCAL_STORAGE_CUSTOMERS_KEY, JSON.stringify(mergedList));
+        } catch (_) {}
       })
       .catch((err) => {
-        console.warn("Could not fetch customers from backend:", err);
+        console.warn("Could not fetch customers from backend, using local:", err);
+        setCustomers(localCustomers);
       });
+  };
+
+  useEffect(() => {
+    fetchAndMergeCustomers();
+    const handleUpdate = () => fetchAndMergeCustomers();
+    window.addEventListener("garage_customers_updated", handleUpdate);
+    return () => window.removeEventListener("garage_customers_updated", handleUpdate);
   }, [refreshTrigger]);
 
   const filteredCustomers = useMemo(() => customers.filter((customer) => {

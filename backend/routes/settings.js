@@ -3,6 +3,7 @@ const router = express.Router();
 const Setting = require('../models/Setting');
 const licenseManager = require('../services/licenseManager');
 const centralDirectory = require('../services/centralDirectory');
+const { requireRole } = require('../middleware/authMiddleware');
 
 // GET /api/settings - Fetch workshop settings from active tenant database
 router.get('/', async (req, res) => {
@@ -37,6 +38,7 @@ router.get('/', async (req, res) => {
         showSignatureLine: true,
         showTaxBreakdown: false,
         autoInvoiceOnApproval: true,
+        quotationFooterNotes: 'This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization.',
         invoiceFooterNotes: `Thank you for choosing ${reg.businessName || 'our workshop'}. All repairs carry workshop warranty.`,
         gatePassDisclaimer: 'The vehicle has passed safety verification inspection and is authorized for release from workshop bays.',
         printerMode: 'windows',
@@ -63,7 +65,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/settings - Save or update workshop settings in active tenant database & sync to Cloud Central Directory
-router.post('/', async (req, res) => {
+router.post('/', requireRole(['owner', 'manager']), async (req, res) => {
   try {
     const { settings = {}, services = [] } = req.body;
 

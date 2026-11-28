@@ -4,17 +4,76 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 
+function debugLog(msg) {
+  try {
+    const p = path.join(app.getPath('userData'), 'electron_startup.log');
+    fs.appendFileSync(p, `[${new Date().toISOString()}] ${msg}\n`);
+  } catch (_) {}
+}
+
+debugLog('--- NEW PROCESS START ---');
+
 // Enforce single instance
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
+debugLog(`hasSingleInstanceLock: ${hasSingleInstanceLock}`);
 if (!hasSingleInstanceLock) {
+  debugLog('Exiting because single instance lock not acquired');
   app.quit();
 }
+
+app.setAppUserModelId('com.vertexia.garagecrm');
 
 let mainWindow = null;
 let backendProcess = null;
 let frontendServer = null;
 const backendPort = 5000;
 let frontendPort = 8080;
+let detectedLanIp = '127.0.0.1';
+
+const os = require('os');
+
+function getActiveLanIpv4() {
+  const interfaces = os.networkInterfaces();
+  const candidates = [];
+
+  for (const [ifName, addrs] of Object.entries(interfaces)) {
+    if (!addrs || !Array.isArray(addrs)) continue;
+    const lowerName = ifName.toLowerCase();
+    const isVirtual =
+      lowerName.includes('virtualbox') ||
+      lowerName.includes('vmware') ||
+      lowerName.includes('vethernet') ||
+      lowerName.includes('wsl') ||
+      lowerName.includes('hyper-v') ||
+      lowerName.includes('docker') ||
+      lowerName.includes('tailscale') ||
+      lowerName.includes('zerotier');
+
+    for (const addr of addrs) {
+      if (addr.family === 'IPv4' && !addr.internal) {
+        const ip = addr.address;
+        if (ip.startsWith('169.254.') || ip.startsWith('127.')) continue;
+
+        let priority = 1;
+        if (ip.startsWith('192.168.')) priority = 10;
+        else if (ip.startsWith('10.')) priority = 8;
+        else if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(ip)) priority = 7;
+
+        if (isVirtual) priority -= 6;
+        if (lowerName.includes('wi-fi') || lowerName.includes('wifi') || lowerName.includes('wlan')) {
+          priority += 4;
+        } else if (lowerName.includes('ethernet') || lowerName.includes('eth') || lowerName.includes('local area connection')) {
+          priority += 3;
+        }
+
+        candidates.push({ ip, ifName, priority });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.priority - a.priority);
+  return candidates.length > 0 ? candidates[0].ip : '127.0.0.1';
+}
 
 const appRoot = app.isPackaged
   ? path.join(process.resourcesPath, 'app')
@@ -23,7 +82,7 @@ const appRoot = app.isPackaged
 function startBackend() {
   const serverScript = path.join(appRoot, 'backend', 'server.js');
   if (!fs.existsSync(serverScript)) {
-    console.error('Backend script missing:', serverScript);
+    debugLog(`Backend script missing: ${serverScript}`);
     return;
   }
 
@@ -34,16 +93,33 @@ function startBackend() {
     PORT: String(backendPort),
   };
 
-  backendProcess = spawn(process.execPath, [serverScript], {
-    cwd: path.join(appRoot, 'backend'),
-    env,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
+  debugLog(`Starting backend: ${serverScript}`);
+  try {
+    backendProcess = spawn(process.execPath, [serverScript], {
+      cwd: path.join(appRoot, 'backend'),
+      env,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+  } catch (e) {
+    debugLog(`Failed spawn with execPath: ${e.message}`);
+    try {
+      backendProcess = spawn('node', [serverScript], {
+        cwd: path.join(appRoot, 'backend'),
+        env,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } catch (e2) {
+      debugLog(`Failed spawn with node: ${e2.message}`);
+    }
+  }
 
-  backendProcess.on('error', (err) => {
-    console.error('Failed to spawn backend:', err);
-  });
+  if (backendProcess) {
+    backendProcess.on('error', (err) => {
+      debugLog(`Backend process error: ${err.message}`);
+    });
+  }
 }
 
 function waitForBackend(url, timeoutMs = 12000) {
@@ -74,7 +150,17 @@ function waitForBackend(url, timeoutMs = 12000) {
 
 function startFrontend() {
   return new Promise((resolve, reject) => {
+    detectedLanIp = getActiveLanIpv4();
+    debugLog(`[LAN DETECT] Detected active LAN IPv4: ${detectedLanIp}`);
+
     const staticRoot = path.join(appRoot, 'dist');
+    const configPath = path.join(appRoot, 'app-config.json');
+    let appConfig = { apiUrl: 'https://garage-crm-api.vercel.app/api' };
+    try {
+      if (fs.existsSync(configPath)) {
+        appConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      }
+    } catch (_) {}
 
     const mimeTypes = {
       '.html': 'text/html; charset=utf-8',
@@ -87,15 +173,59 @@ function startFrontend() {
       '.jpg': 'image/jpeg',
       '.jpeg': 'image/jpeg',
       '.ico': 'image/x-icon',
+      '.webp': 'image/webp',
       '.woff': 'font/woff',
       '.woff2': 'font/woff2',
       '.ttf': 'font/ttf',
     };
 
     frontendServer = http.createServer((req, res) => {
-      const parsedUrl = new URL(req.url, `http://127.0.0.1:${frontendPort}`);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-      // 1. Proxy API routes to backend Express server
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      const parsedUrl = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+
+      // 1. Launcher Info endpoint
+      if (parsedUrl.pathname === '/launcher-info') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          app: 'garage-crm',
+          status: 'running',
+          lanIp: detectedLanIp,
+          port: frontendPort,
+          pid: process.pid,
+          apiUrl: appConfig.apiUrl,
+        }));
+        return;
+      }
+
+      // 2. Runtime Config endpoint
+      if (parsedUrl.pathname === '/config.js') {
+        const configScript = `// Auto-generated Garage CRM Suite Runtime Config
+window.__GARAGE_CONFIG__ = {
+  apiUrl: ${JSON.stringify(appConfig.apiUrl || 'https://garage-crm-api.vercel.app/api')},
+  lanIp: ${JSON.stringify(detectedLanIp)},
+  port: ${frontendPort},
+  loadedAt: ${JSON.stringify(new Date().toISOString())}
+};
+console.log("[GARAGE CONFIG] Runtime config active:", window.__GARAGE_CONFIG__);
+`;
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        });
+        res.end(configScript);
+        return;
+      }
+
+      // 3. Fallback proxy to local backend if still running locally
       if (parsedUrl.pathname.startsWith('/api/')) {
         const targetUrl = `http://127.0.0.1:${backendPort}${parsedUrl.pathname}${parsedUrl.search}`;
         const proxyReq = http.request(targetUrl, {
@@ -115,21 +245,24 @@ function startFrontend() {
         return;
       }
 
-      // 2. Serve static frontend assets from dist/
+      // 4. Serve static frontend assets from dist/
       const cleanPath = parsedUrl.pathname === '/' ? 'index.html' : parsedUrl.pathname.replace(/^\/+/, '');
       const filePath = path.join(staticRoot, cleanPath);
 
       if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         const ext = path.extname(filePath).toLowerCase();
-        res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+        res.writeHead(200, {
+          'Content-Type': mimeTypes[ext] || 'application/octet-stream',
+          'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=86400',
+        });
         fs.createReadStream(filePath).pipe(res);
         return;
       }
 
-      // 3. Fallback to index.html for client-side React routes
+      // 5. Fallback to index.html for client-side React routes
       const indexHtml = path.join(staticRoot, 'index.html');
       if (fs.existsSync(indexHtml)) {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
         fs.createReadStream(indexHtml).pipe(res);
         return;
       }
@@ -138,25 +271,34 @@ function startFrontend() {
       res.end('Not found');
     });
 
-    const bindPort = (port) => {
+    const tryPort = (port) => {
       frontendServer.once('listening', () => {
         frontendPort = frontendServer.address().port;
-        console.log(`[FRONTEND SERVER] Listening on http://127.0.0.1:${frontendPort}`);
+        debugLog(`[FRONTEND SERVER] Listening on http://0.0.0.0:${frontendPort} (LAN IP: ${detectedLanIp})`);
         resolve();
       });
 
       frontendServer.once('error', (err) => {
-        if (err.code === 'EADDRINUSE') {
-          bindPort(port + 1);
+        if (port === 8080 && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+          debugLog(`[FRONTEND SERVER] Port 8080 occupied, falling back to 8081`);
+          frontendServer.removeAllListeners('listening');
+          frontendServer.removeAllListeners('error');
+          tryPort(8081);
+        } else if (port !== 0 && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+          debugLog(`[FRONTEND SERVER] Port ${port} occupied, falling back to dynamic port`);
+          frontendServer.removeAllListeners('listening');
+          frontendServer.removeAllListeners('error');
+          tryPort(0);
         } else {
+          debugLog(`[FRONTEND SERVER] Error: ${err.message}`);
           reject(err);
         }
       });
 
-      frontendServer.listen(port, '127.0.0.1');
+      frontendServer.listen(port, '0.0.0.0');
     };
 
-    bindPort(8080);
+    tryPort(8080);
   });
 }
 
@@ -190,6 +332,50 @@ ipcMain.handle('desktop-window-control', (_event, action) => {
 
 ipcMain.handle('desktop-window-state', () => {
   return getDesktopWindowState();
+});
+
+let savedDesktopZoom = 1.0;
+const getZoomConfigPath = () => path.join(app.getPath('userData'), 'desktop_zoom.json');
+
+function loadSavedZoom() {
+  try {
+    const p = getZoomConfigPath();
+    if (fs.existsSync(p)) {
+      const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (typeof raw.zoom === 'number' && raw.zoom >= 0.5 && raw.zoom <= 2.5) {
+        savedDesktopZoom = raw.zoom;
+        debugLog(`[ZOOM] Loaded saved zoom from disk: ${savedDesktopZoom}`);
+        return savedDesktopZoom;
+      }
+    }
+  } catch (err) {
+    debugLog(`[ZOOM] Failed to read desktop_zoom.json: ${err.message}`);
+  }
+  return savedDesktopZoom;
+}
+
+try {
+  loadSavedZoom();
+} catch (_) {}
+
+ipcMain.handle('set-desktop-zoom', (_event, factor) => {
+  if (typeof factor === 'number' && factor >= 0.5 && factor <= 2.5) {
+    savedDesktopZoom = factor;
+    try {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.setZoomFactor(factor);
+      }
+      fs.writeFileSync(getZoomConfigPath(), JSON.stringify({ zoom: factor }), 'utf8');
+      debugLog(`[ZOOM] Successfully persisted zoom ${factor} to ${getZoomConfigPath()}`);
+    } catch (err) {
+      debugLog(`[ZOOM] Failed to persist zoom: ${err.message}`);
+    }
+  }
+  return savedDesktopZoom;
+});
+
+ipcMain.handle('get-desktop-zoom', () => {
+  return loadSavedZoom();
 });
 
 ipcMain.handle('get-printer-list', async () => {
@@ -484,65 +670,138 @@ ipcMain.handle('export-pdf', async (_event, payload = {}) => {
 
 
 function createWindow() {
-  const { workArea } = screen.getPrimaryDisplay();
-  const iconPath = path.join(appRoot, 'app.ico');
-
-  mainWindow = new BrowserWindow({
-    title: 'Garage CRM Suite - Vertexia',
-    frame: false,
-    thickFrame: true,
-    width: Math.min(1440, Math.max(1024, workArea.width - 60)),
-    height: Math.min(920, Math.max(700, workArea.height - 60)),
-    minWidth: 1024,
-    minHeight: 650,
-    backgroundColor: '#0f172a',
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      webSecurity: false,
-    },
-  });
-
-  const publishWindowState = () => {
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
-      mainWindow.webContents.send('desktop-window-state-changed', getDesktopWindowState());
+  debugLog('createWindow called');
+  try {
+    let winWidth = 1440;
+    let winHeight = 900;
+    try {
+      const { workArea } = screen.getPrimaryDisplay();
+      if (workArea && workArea.width) {
+        winWidth = Math.min(1440, Math.max(1024, workArea.width - 60));
+        winHeight = Math.min(920, Math.max(700, workArea.height - 60));
+      }
+    } catch (e) {
+      debugLog(`screen.getPrimaryDisplay failed: ${e.message}`);
     }
-  };
 
-  mainWindow.on('maximize', publishWindowState);
-  mainWindow.on('unmaximize', publishWindowState);
-  mainWindow.on('enter-full-screen', publishWindowState);
-  mainWindow.on('leave-full-screen', publishWindowState);
-  mainWindow.on('minimize', publishWindowState);
-  mainWindow.on('restore', publishWindowState);
+    const iconPath = path.join(appRoot, 'app.ico');
 
-  mainWindow.setMenu(null);
+    mainWindow = new BrowserWindow({
+      title: 'Garage CRM Suite - Vertexia',
+      frame: false,
+      thickFrame: true,
+      width: winWidth,
+      height: winHeight,
+      minWidth: 1024,
+      minHeight: 650,
+      center: true,
+      show: true,
+      backgroundColor: '#0f172a',
+      icon: fs.existsSync(iconPath) ? iconPath : undefined,
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.cjs'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        webSecurity: false,
+      },
+    });
 
-  mainWindow.webContents.setVisualZoomLevelLimits(0.5, 3);
-  mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.key === 'F11' && input.type === 'keyDown' && !input.isAutoRepeat) {
-      event.preventDefault();
-      controlDesktopWindow('toggle-fullscreen');
-    }
-  });
+    debugLog('BrowserWindow created successfully');
+    mainWindow.show();
+    mainWindow.focus();
 
-  mainWindow.loadURL(`http://127.0.0.1:${frontendPort}`);
+    const publishWindowState = () => {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+        mainWindow.webContents.send('desktop-window-state-changed', getDesktopWindowState());
+      }
+    };
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
+    mainWindow.on('maximize', publishWindowState);
+    mainWindow.on('unmaximize', publishWindowState);
+    mainWindow.on('enter-full-screen', publishWindowState);
+    mainWindow.on('leave-full-screen', publishWindowState);
+    mainWindow.on('minimize', publishWindowState);
+    mainWindow.on('restore', publishWindowState);
+
+    mainWindow.setMenu(null);
+
+    mainWindow.webContents.setVisualZoomLevelLimits(0.5, 3);
+
+    mainWindow.webContents.on('zoom-changed', (_event, direction) => {
+      try {
+        const factor = mainWindow.webContents.getZoomFactor();
+        if (typeof factor === 'number' && factor >= 0.5 && factor <= 2.5) {
+          savedDesktopZoom = factor;
+          fs.writeFileSync(getZoomConfigPath(), JSON.stringify({ zoom: factor }), 'utf8');
+          debugLog(`[ZOOM] Native zoom-changed (${direction}), factor: ${factor}`);
+        }
+      } catch (err) {
+        debugLog(`[ZOOM] zoom-changed error: ${err.message}`);
+      }
+    });
+
+    mainWindow.webContents.on('did-finish-load', () => {
+      try {
+        const currentZoom = loadSavedZoom();
+        if (currentZoom && currentZoom >= 0.5 && currentZoom <= 2.5) {
+          mainWindow.webContents.setZoomFactor(currentZoom);
+          debugLog(`[ZOOM] did-finish-load applied saved zoom: ${currentZoom}`);
+        }
+      } catch (err) {
+        debugLog(`[ZOOM] did-finish-load error: ${err.message}`);
+      }
+    });
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      if (input.key === 'F11' && input.type === 'keyDown' && !input.isAutoRepeat) {
+        event.preventDefault();
+        controlDesktopWindow('toggle-fullscreen');
+      }
+    });
+
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+    });
+  } catch (err) {
+    debugLog(`createWindow FATAL ERROR: ${err.message}`);
+  }
 }
 
 app.whenReady().then(async () => {
-  if (!hasSingleInstanceLock) return;
+  debugLog('app.whenReady triggered');
+  if (!hasSingleInstanceLock) {
+    debugLog('No single instance lock, aborting');
+    return;
+  }
 
-  startBackend();
-  await startFrontend();
-  await waitForBackend(`http://127.0.0.1:${backendPort}/api/health`, 8000);
+  // 1. Create and show window immediately so user sees the app
   createWindow();
+
+  // 2. Start services
+  startBackend();
+  try {
+    await startFrontend();
+    debugLog(`startFrontend ready on port ${frontendPort}`);
+    const browserUrl = `http://${detectedLanIp}:${frontendPort}/`;
+    shell.openExternal(browserUrl);
+    debugLog(`[BROWSER LAUNCH] Automatically opened default browser at: ${browserUrl}`);
+  } catch (err) {
+    debugLog(`startFrontend error: ${err.message}`);
+  }
+
+  // 3. Load UI
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    debugLog(`Loading URL: http://127.0.0.1:${frontendPort}`);
+    mainWindow.loadURL(`http://127.0.0.1:${frontendPort}`);
+  }
+
+  // 4. Wait for backend in background
+  try {
+    await waitForBackend(`http://127.0.0.1:${backendPort}/api/health`, 8000);
+    debugLog('waitForBackend resolved');
+  } catch (err) {
+    debugLog(`waitForBackend error: ${err.message}`);
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -552,8 +811,14 @@ app.whenReady().then(async () => {
 });
 
 app.on('second-instance', () => {
+  detectedLanIp = getActiveLanIpv4();
+  const browserUrl = `http://${detectedLanIp}:${frontendPort}/`;
+  shell.openExternal(browserUrl);
+  debugLog(`[SECOND INSTANCE] Reopened default browser at: ${browserUrl}`);
+
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
     mainWindow.focus();
   }
 });
@@ -562,8 +827,14 @@ app.on('before-quit', () => {
   if (frontendServer) {
     try { frontendServer.close(); } catch (_) {}
   }
-  if (backendProcess) {
-    try { backendProcess.kill('SIGTERM'); } catch (_) {}
+  if (backendProcess && backendProcess.pid) {
+    try {
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/pid', String(backendProcess.pid), '/f', '/t']);
+      } else {
+        backendProcess.kill('SIGTERM');
+      }
+    } catch (_) {}
   }
 });
 

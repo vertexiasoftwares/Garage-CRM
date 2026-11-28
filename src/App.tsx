@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useToast } from './context/ToastContext';
 import {
   Activity,
   ArrowUp,
@@ -33,7 +34,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import DesktopTitlebar from './components/DesktopTitlebar';
-import SplashScreen from './components/SplashScreen';
+import MobileApp from './components/mobile/MobileApp';
 import PosBilling from './components/PosBilling';
 import NewIntake from './components/NewIntake';
 import WorkOrders from './components/WorkOrders';
@@ -79,6 +80,28 @@ function App() {
 
   // ─── Desktop Zoom & Fullscreen Controls ─────────────────────────────────────
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMobileMode, setIsMobileMode] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.hash === '#mobile' || window.location.search.includes('mobile=true')) {
+        return true;
+      }
+      const saved = localStorage.getItem('garage_crm_view_mode');
+      if (saved === 'mobile') return true;
+      if (saved === 'desktop') return false;
+      return window.innerWidth < 768;
+    }
+    return false;
+  });
+
+  const toggleMobileMode = () => {
+    setIsMobileMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('garage_crm_view_mode', next ? 'mobile' : 'desktop');
+      } catch (_) {}
+      return next;
+    });
+  };
   const [, setZoomLevel] = useState<number>(() => {
     try {
       const saved = localStorage.getItem('garage_crm_zoom_level');
@@ -106,19 +129,23 @@ function App() {
   };
 
   useEffect(() => {
+    let isMounted = true;
+
     const applyZoom = (target: number) => {
+      if (typeof target !== 'number' || isNaN(target) || target < 0.5 || target > 2.5) {
+        target = 1.0;
+      }
       try {
         localStorage.setItem('garage_crm_zoom_level', target.toString());
       } catch (_) {}
 
       if (window.desktopApp?.setZoomFactor) {
         window.desktopApp.setZoomFactor(target);
+      } else {
+        document.documentElement.style.zoom = target.toString();
       }
       if (document.body.style.zoom) {
         document.body.style.zoom = '';
-      }
-      if (document.documentElement.style.zoom) {
-        document.documentElement.style.zoom = '';
       }
       const rootEl = document.getElementById('root');
       if (rootEl && rootEl.style.zoom) {
@@ -126,16 +153,46 @@ function App() {
       }
     };
 
-    // Initial zoom application (clear any legacy CSS body zoom that created white gap)
-    const initialZoom = parseFloat(localStorage.getItem('garage_crm_zoom_level') || '1.0');
-    applyZoom(initialZoom);
+    // Initialize zoom: first ask Electron backend, then fallback to localStorage
+    const initializeZoom = async () => {
+      let resolvedZoom = 1.0;
+
+      if (window.desktopApp?.getSavedZoom) {
+        try {
+          const fromElectron = await window.desktopApp.getSavedZoom();
+          if (typeof fromElectron === 'number' && !isNaN(fromElectron) && fromElectron >= 0.5 && fromElectron <= 2.5) {
+            resolvedZoom = fromElectron;
+          }
+        } catch (_) {}
+      }
+
+      if (resolvedZoom === 1.0) {
+        try {
+          const savedLocal = parseFloat(localStorage.getItem('garage_crm_zoom_level') || '1.0');
+          if (!isNaN(savedLocal) && savedLocal >= 0.5 && savedLocal <= 2.5) {
+            resolvedZoom = savedLocal;
+          }
+        } catch (_) {}
+      }
+
+      if (!isMounted) return;
+      setZoomLevel(resolvedZoom);
+      applyZoom(resolvedZoom);
+
+      // Re-apply after DOM load to ensure webFrame/Chromium adopts it
+      setTimeout(() => {
+        if (isMounted) applyZoom(resolvedZoom);
+      }, 350);
+    };
+
+    initializeZoom();
 
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
     };
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey && window.desktopApp?.setZoomFactor) {
+      if (e.ctrlKey) {
         e.preventDefault();
         setZoomLevel((current) => {
           const delta = e.deltaY < 0 ? 0.05 : -0.05;
@@ -152,7 +209,7 @@ function App() {
         toggleFullscreen();
         return;
       }
-      if (e.ctrlKey && window.desktopApp?.setZoomFactor) {
+      if (e.ctrlKey) {
         if (e.key === '=' || e.key === '+') {
           e.preventDefault();
           setZoomLevel((current) => {
@@ -180,6 +237,7 @@ function App() {
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      isMounted = false;
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('keydown', handleKeyDown);
@@ -194,7 +252,7 @@ function App() {
     license: LicenseStatus | null;
     currentUser: AuthUser | null;
     showActivationOverride: boolean;
-    showLoginDirect: boolean;
+    showRegisterPage: boolean;
   }>({
     loading: true,
     isRegistered: false,
@@ -202,7 +260,7 @@ function App() {
     license: null,
     currentUser: authService.getCurrentUser(),
     showActivationOverride: false,
-    showLoginDirect: false,
+    showRegisterPage: false,
   });
 
   useEffect(() => {
@@ -218,22 +276,34 @@ function App() {
 
         const res = await licenseService.getStatus();
         if (isMounted) {
-          if (!res.isRegistered || !res.registration) {
-            localStorage.removeItem('garage_registration_cache');
-            localStorage.removeItem('garage_license_cache');
-            localStorage.removeItem('garage_crm_user_session_v1');
-            setSystemState({
+          const savedUser = authService.getCurrentUser();
+          if (savedUser?.isRemoteSession) {
+            let remoteSettings = null;
+            let remoteLic = null;
+            let remoteReg = null;
+            try {
+              const rawSet = sessionStorage.getItem('garage_crm_remote_settings_v1');
+              if (rawSet) remoteSettings = JSON.parse(rawSet);
+              const rawLic = sessionStorage.getItem('garage_crm_remote_license_v1');
+              if (rawLic) remoteLic = JSON.parse(rawLic);
+              const rawReg = sessionStorage.getItem('garage_crm_remote_registration_v1');
+              if (rawReg) remoteReg = JSON.parse(rawReg);
+            } catch (_) {}
+            if (remoteSettings) {
+              setAppSettings(remoteSettings);
+            }
+            setSystemState(prev => ({
+              ...prev,
               loading: false,
-              isRegistered: false,
-              registration: null,
-              license: res.license || { status: 'UNREGISTERED', accessAllowed: false },
-              currentUser: null,
+              isRegistered: true,
+              registration: remoteReg || prev.registration,
+              license: remoteLic || { status: 'ACTIVE', accessAllowed: true },
+              currentUser: savedUser,
+              showRegisterPage: false,
               showActivationOverride: false,
-              showLoginDirect: false,
-            });
+            }));
             return;
           }
-          const savedUser = authService.getCurrentUser();
           if (res.registration?.businessName) {
             try {
               const rawSettings = localStorage.getItem('garage_crm_settings_v1');
@@ -257,6 +327,12 @@ function App() {
               if ((res.registration as any)?.currency) {
                 parsed.currency = (res.registration as any).currency;
               }
+              if (!parsed.quotationFooterNotes) {
+                parsed.quotationFooterNotes = defaultSettings.quotationFooterNotes || 'This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization.';
+              }
+              if (!parsed.logoUrl || parsed.logoUrl.includes('original') || parsed.logoUrl.includes('light') || parsed.logoUrl.includes('workspace')) {
+                parsed.logoUrl = 'Garage-crm-logo.png';
+              }
               localStorage.setItem('garage_crm_settings_v1', JSON.stringify(parsed));
               setAppSettings(parsed);
             } catch (_) {}
@@ -266,7 +342,16 @@ function App() {
           settingsApi.get()
             .then((cloudRes) => {
               if (isMounted && cloudRes && cloudRes.success && cloudRes.settings) {
-                const cloudSettings = cloudRes.settings;
+                const cloudSettings = {
+                  ...defaultSettings,
+                  ...cloudRes.settings,
+                };
+                if (!cloudSettings.quotationFooterNotes) {
+                  cloudSettings.quotationFooterNotes = defaultSettings.quotationFooterNotes;
+                }
+                if (!cloudSettings.logoUrl || cloudSettings.logoUrl.includes('original') || cloudSettings.logoUrl.includes('light') || cloudSettings.logoUrl.includes('workspace')) {
+                  cloudSettings.logoUrl = 'Garage-crm-logo.png';
+                }
                 try {
                   localStorage.setItem('garage_crm_settings_v1', JSON.stringify(cloudSettings));
                   if (Array.isArray(cloudRes.services) && cloudRes.services.length > 0) {
@@ -283,10 +368,11 @@ function App() {
           setSystemState(prev => ({
             ...prev,
             loading: false,
-            isRegistered: true,
+            isRegistered: !!res.isRegistered,
             registration: res.registration || null,
-            license: res.license,
+            license: res.license || { status: 'ACTIVATION_REQUIRED', accessAllowed: false },
             currentUser: savedUser,
+            showRegisterPage: false,
           }));
         }
       } catch (err) {
@@ -307,25 +393,87 @@ function App() {
     };
   }, []);
 
-  const handleLogout = () => {
-    authService.logout();
+  // Real-time synchronization with Cloud Admin Dashboard (medkit-pos.web.app) for instant suspension/resumption
+  useEffect(() => {
+    if (!systemState.isRegistered) return;
+
+    let isChecking = false;
+    const checkLicense = async () => {
+      if (isChecking) return;
+      if (systemState.currentUser?.isRemoteSession) return;
+      isChecking = true;
+      try {
+        const res = await licenseService.getStatus();
+        if (res?.license) {
+          setSystemState(prev => {
+            const statusChanged = prev.license?.status !== res.license.status;
+            const accessChanged = prev.license?.accessAllowed !== res.license.accessAllowed;
+            if (statusChanged || accessChanged) {
+              return {
+                ...prev,
+                license: res.license,
+                registration: res.registration || prev.registration,
+              };
+            }
+            return prev;
+          });
+        }
+      } catch (_) {
+      } finally {
+        isChecking = false;
+      }
+    };
+
+    const interval = setInterval(checkLicense, 15000);
+    window.addEventListener('focus', checkLicense);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', checkLicense);
+    };
+  }, [systemState.isRegistered]);
+
+  const handleLogout = async () => {
+    await authService.logout();
     setSystemState(prev => ({ ...prev, currentUser: null }));
+    showToast('Signed out successfully.', 'info');
+    try {
+      const hostRaw = localStorage.getItem('garage_crm_settings_v1');
+      if (hostRaw) {
+        setAppSettings(JSON.parse(hostRaw));
+      }
+    } catch (_) {}
   };
 
   const isLicenseLocked = Boolean(
     systemState.isRegistered &&
+    Boolean(systemState.license?.key_hint) &&
     systemState.license &&
+    systemState.license.status !== 'ACTIVATION_REQUIRED' &&
+    systemState.license.status !== 'UNREGISTERED' &&
     (
       systemState.license.status === 'EXPIRED' ||
       systemState.license.status === 'SUSPENDED' ||
       systemState.license.status === 'DEVICE_RELEASED' ||
-      (systemState.license.license_type === 'DATED' && systemState.license.expires_at && new Date(systemState.license.expires_at).getTime() <= Date.now()) ||
-      (!systemState.license.accessAllowed && systemState.license.status !== 'ACTIVATION_REQUIRED' && systemState.license.status !== 'UNREGISTERED')
+      (systemState.license.status === 'ACTIVE' && systemState.license.license_type === 'DATED' && systemState.license.expires_at && new Date(systemState.license.expires_at).getTime() <= Date.now())
+    )
+  );
+
+  const isActivationRequired = Boolean(
+    systemState.isRegistered &&
+    !isLicenseLocked &&
+    (
+      systemState.showActivationOverride ||
+      !systemState.license?.key_hint ||
+      systemState.license?.status === 'ACTIVATION_REQUIRED' ||
+      !systemState.license?.accessAllowed
     )
   );
 
   const [appSettings, setAppSettings] = useState<GarageSettings>(() => {
     try {
+      const remote = sessionStorage.getItem('garage_crm_remote_settings_v1');
+      if (remote) return { ...defaultSettings, ...JSON.parse(remote) };
       const saved = localStorage.getItem('garage_crm_settings_v1');
       if (saved) return { ...defaultSettings, ...JSON.parse(saved) };
     } catch (_) {}
@@ -338,6 +486,11 @@ function App() {
         setAppSettings(e.detail);
       } else {
         try {
+          const remote = sessionStorage.getItem('garage_crm_remote_settings_v1');
+          if (remote) {
+            setAppSettings({ ...defaultSettings, ...JSON.parse(remote) });
+            return;
+          }
           const saved = localStorage.getItem('garage_crm_settings_v1');
           if (saved) setAppSettings({ ...defaultSettings, ...JSON.parse(saved) });
         } catch (_) {}
@@ -464,7 +617,55 @@ function App() {
   }, [quotes, lowStockParts, liveOrders, liveInvoices]);
 
   const [modal, setModal] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
+  const { showToast } = useToast();
+
+  // Unified backward-compatible notification dispatcher using MedKit Toast system
+  const setNotice = useCallback((val: any, explicitType?: any) => {
+    if (!val) return;
+    showToast(val, explicitType);
+  }, [showToast]);
+
+  // Window-level global toast dispatch listener
+  useEffect(() => {
+    (window as any).showToast = showToast;
+    (window as any).setNotice = setNotice;
+    (window as any).notify = setNotice;
+    (window as any).toast = showToast;
+  }, [showToast, setNotice]);
+
+  // Real-time ticking Qatar Time (GMT+3)
+  const [qatarTime, setQatarTime] = useState(() => {
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Qatar',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }).format(new Date());
+    } catch (_) {
+      return new Date().toLocaleTimeString();
+    }
+  });
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      try {
+        setQatarTime(
+          new Intl.DateTimeFormat('en-US', {
+            timeZone: 'Asia/Qatar',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: true,
+          }).format(new Date())
+        );
+      } catch (_) {
+        setQatarTime(new Date().toLocaleTimeString());
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
   const [sidebar, setSidebar] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -605,7 +806,7 @@ function App() {
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3500); return () => window.clearTimeout(timer); }, [notice]);
+
   const open = (title: string) => { setModal(title); setSidebar(false); };
   const navigate = (label: string) => {
     if (
@@ -863,11 +1064,28 @@ function App() {
       : nav.slice(0, 1);
   }, [systemState.currentUser]);
 
+  if (isMobileMode) {
+    return (
+      <div className="min-h-screen h-screen w-full flex flex-col overflow-hidden bg-[#0b0f19]">
+        <MobileApp
+          onSwitchToDesktop={() => {
+            setIsMobileMode(false);
+            try {
+              localStorage.setItem('garage_crm_view_mode', 'desktop');
+            } catch (_) {}
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="desktop-root-shell min-h-screen h-screen w-full flex flex-col overflow-hidden bg-[#16212f]">
       <DesktopTitlebar
         isFullscreen={isFullscreen}
         onToggleFullscreen={toggleFullscreen}
+        onToggleMobileView={toggleMobileMode}
+        isMobileView={isMobileMode}
       />
 
       {systemState.loading ? (
@@ -879,10 +1097,10 @@ function App() {
             </p>
           </div>
         </div>
-      ) : (!systemState.isRegistered || !systemState.registration) && !systemState.showLoginDirect ? (
+      ) : systemState.showRegisterPage ? (
         <div
           className="flex-1 min-h-0 w-full overflow-hidden flex flex-col bg-white"
-          style={{ flex: '1 1 auto', minHeight: 0, height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' }}
+          style={{ flex: '1 1 auto', minHeight: 0 }}
         >
           <RegistrationPage
             onRegistered={(reg) => {
@@ -890,23 +1108,24 @@ function App() {
                 ...prev,
                 isRegistered: true,
                 registration: reg,
-                showLoginDirect: false,
+                showRegisterPage: false,
+                showActivationOverride: true,
                 license: {
                   status: 'ACTIVATION_REQUIRED',
                   accessAllowed: false,
-                  message: 'Garage registered. Please enter license key.',
+                  message: 'Registration complete. Please activate your license key.',
                 },
               }));
             }}
             onGoToLogin={() => {
-              setSystemState(prev => ({ ...prev, showLoginDirect: true }));
+              setSystemState(prev => ({ ...prev, showRegisterPage: false }));
             }}
           />
         </div>
       ) : isLicenseLocked ? (
         <div
           className="flex-1 min-h-0 w-full overflow-hidden flex flex-col bg-white"
-          style={{ flex: '1 1 auto', minHeight: 0, height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' }}
+          style={{ flex: '1 1 auto', minHeight: 0 }}
         >
           <LicenseLockedPage
             registration={systemState.registration}
@@ -921,22 +1140,17 @@ function App() {
             }}
             onLogout={handleLogout}
             onResetToRegister={() => {
-              setSystemState({
-                loading: false,
-                isRegistered: false,
-                registration: null,
-                license: { status: 'UNREGISTERED', accessAllowed: false },
-                currentUser: null,
-                showActivationOverride: false,
-                showLoginDirect: false,
-              });
+              setSystemState(prev => ({
+                ...prev,
+                showRegisterPage: true,
+              }));
             }}
           />
         </div>
-      ) : ((!systemState.license?.accessAllowed || systemState.showActivationOverride) && !systemState.showLoginDirect) ? (
+      ) : isActivationRequired ? (
         <div
           className="flex-1 min-h-0 w-full overflow-hidden flex flex-col bg-white"
-          style={{ flex: '1 1 auto', minHeight: 0, height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' }}
+          style={{ flex: '1 1 auto', minHeight: 0 }}
         >
           <ActivationPage
             registration={systemState.registration || { businessId: '', businessName: '', businessType: '', ownerName: '', phone: '', city: '' }}
@@ -950,28 +1164,20 @@ function App() {
                 }));
               });
             }}
-            onGoToLogin={
-              systemState.license?.accessAllowed
-                ? () => setSystemState(prev => ({ ...prev, showActivationOverride: false }))
-                : undefined
-            }
+            onGoToLogin={() => setSystemState(prev => ({ ...prev, showActivationOverride: false }))}
             onResetToRegister={() => {
-              setSystemState({
-                loading: false,
-                isRegistered: false,
-                registration: null,
-                license: { status: 'UNREGISTERED', accessAllowed: false },
-                currentUser: null,
+              setSystemState(prev => ({
+                ...prev,
+                showRegisterPage: true,
                 showActivationOverride: false,
-                showLoginDirect: false,
-              });
+              }));
             }}
           />
         </div>
       ) : !systemState.currentUser ? (
         <div
           className="flex-1 min-h-0 w-full overflow-hidden flex flex-col bg-white"
-          style={{ flex: '1 1 auto', minHeight: 0, height: 'calc(100vh - 80px)', maxHeight: 'calc(100vh - 80px)' }}
+          style={{ flex: '1 1 auto', minHeight: 0 }}
         >
           <LoginPage
             garageName={appSettings.garageName || systemState.registration?.businessName}
@@ -981,7 +1187,36 @@ function App() {
                 : `${import.meta.env.BASE_URL}${appSettings.logoUrl || 'Garage-crm-logo.png'}`
             }
             onLogin={(user) => {
-              // Immediately apply cloud settings loaded during multi-PC login
+              if (user.isRemoteSession) {
+                // Isolated Remote Cloud Session! Do not touch or overwrite host PC settings
+                let remoteSettings = null;
+                let remoteLicense = null;
+                let remoteReg = null;
+                try {
+                  const remoteRaw = sessionStorage.getItem('garage_crm_remote_settings_v1');
+                  if (remoteRaw) remoteSettings = JSON.parse(remoteRaw);
+                  const licRaw = sessionStorage.getItem('garage_crm_remote_license_v1');
+                  if (licRaw) remoteLicense = JSON.parse(licRaw);
+                  const regRaw = sessionStorage.getItem('garage_crm_remote_registration_v1');
+                  if (regRaw) remoteReg = JSON.parse(regRaw);
+                } catch (_) {}
+                if (remoteSettings) {
+                  setAppSettings(remoteSettings);
+                }
+                setSystemState(prev => ({
+                  ...prev,
+                  loading: false,
+                  currentUser: user,
+                  isRegistered: true,
+                  registration: remoteReg || prev.registration,
+                  license: remoteLicense || { status: 'ACTIVE', accessAllowed: true },
+                  showRegisterPage: false,
+                  showActivationOverride: false,
+                }));
+                return;
+              }
+
+              // Normal local workshop login
               try {
                 const updatedSettingsRaw = localStorage.getItem('garage_crm_settings_v1');
                 if (updatedSettingsRaw) {
@@ -1007,23 +1242,18 @@ function App() {
                   license: res.license,
                   currentUser: user,
                   showActivationOverride: false,
-                  showLoginDirect: false,
+                  showRegisterPage: false,
                 });
               });
             }}
             onOpenActivation={() => {
-              setSystemState(prev => ({ ...prev, showActivationOverride: true, showLoginDirect: false }));
+              setSystemState(prev => ({ ...prev, showActivationOverride: true, showRegisterPage: false }));
             }}
             onResetToRegister={() => {
-              setSystemState({
-                loading: false,
-                isRegistered: false,
-                registration: null,
-                license: { status: 'UNREGISTERED', accessAllowed: false },
-                currentUser: null,
-                showActivationOverride: false,
-                showLoginDirect: false,
-              });
+              setSystemState(prev => ({
+                ...prev,
+                showRegisterPage: true,
+              }));
             }}
           />
         </div>
@@ -1041,12 +1271,12 @@ function App() {
             src={
               appSettings.logoUrl?.startsWith('data:')
                 ? appSettings.logoUrl
-                : `${import.meta.env.BASE_URL}${(!appSettings.logoUrl || appSettings.logoUrl === 'Garage-crm-logo.png') ? 'Garage-crm-logo-light.png' : appSettings.logoUrl}`
+                : `${import.meta.env.BASE_URL}${appSettings.logoUrl || 'Garage-crm-logo.png'}`
             }
             alt={appSettings.garageName || 'Garage CRM'}
             style={{ objectFit: 'contain' }}
             onError={(e) => {
-              (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo-light.png`;
+              (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
             }}
           />
           {(() => {
@@ -1485,11 +1715,24 @@ function App() {
         </div>
         <section className="stats" aria-label="Workshop overview">{([
           [Wrench, String(activeJobsCount), 'Active Jobs', `${activeJobsCount > 0 ? `+${activeJobsCount}` : '0'} active jobs in garage`, 'orange'],
-          [Box, money(posSalesCalculation.netPartsRevenue), 'Parts Sales (POS)', `${posSalesCalculation.partsSoldToday} parts sold · ${money(posSalesCalculation.totalReturnsRefunded)} returns`, 'blue'],
+          [Box, money(posSalesCalculation.netPartsRevenue), 'Parts Sales (POS)', '', 'blue'],
           [CarFront, String(vehiclesReadyCount), 'Vehicles Ready', `${vehiclesReadyCount} ready for pickup`, 'green'],
           [ChartColumn, money(totalWorkshopRevenue), 'Total Revenue', `${money(serviceRevenue)} service + ${money(posSalesCalculation.netPartsRevenue)} parts`, 'orange'],
           [FileText, String(quotes.length), 'Pending Quotes', `${money(pendingQuotesTotal)} total`, 'orange'],
-        ] as [LucideIcon, string, string, string, string][]).map(([Icon, value, label, change, color]) => <article className="stat-card" key={label}><span className={`stat-icon ${color}`}><Icon size={27} strokeWidth={2.3} /></span><div><strong className={`stat-value ${value.length > 8 ? 'currency' : ''}`}>{value}</strong><p>{label}</p><small className={change.startsWith('+') ? 'positive' : 'muted'}>{change}</small></div></article>)}</section>
+        ] as [LucideIcon, string, string, string, string][]).map(([Icon, value, label, change, color]) => (
+          <article className="stat-card" key={label}>
+            <span className={`stat-icon ${color}`}>
+              <Icon size={27} strokeWidth={2.3} />
+            </span>
+            <div>
+              <strong className={`stat-value ${value.length > 8 ? 'currency' : ''}`}>{value}</strong>
+              <p>{label}</p>
+              {change ? (
+                <small className={change.startsWith('+') ? 'positive' : 'muted'}>{change}</small>
+              ) : null}
+            </div>
+          </article>
+        ))}</section>
         <div className="primary-grid">
           <section className="panel orders-panel"><PanelTitle icon={Wrench} title="Active Work Orders" onView={() => { setTab('All'); setQuery(''); }} /><div className="tabs" role="tablist" aria-label="Work order status">{[['Active', tabCounts.Active], ['Awaiting Parts', tabCounts['Awaiting Parts']], ['Completed', tabCounts.Completed], ['Released', tabCounts.Released], ['All', tabCounts.All]].map(([label, count]) => <button role="tab" aria-selected={tab === label} key={label} className={tab === label ? 'active' : ''} onClick={() => setTab(String(label))}>{label} ({count})</button>)}</div>
             <div className="table-scroll"><table><thead><tr>{['WO#', 'Vehicle', 'Plate No.', 'Customer', 'Service', 'Mechanic', 'Status'].map((heading, index) => <th key={index}>{heading}</th>)}</tr></thead><tbody>{visibleOrders.map(order => {
@@ -1566,11 +1809,22 @@ function App() {
           <WifiOff size={15} style={{ color: '#ef4444' }} />
         )}
         <span className="footer-divider" />
-        <span>Qatar Time (GMT+3)</span>
+        <div className="statusbar-clock-pill" title="Qatar Local Time (GMT+3)">
+          <Clock3 size={14} />
+          <span className="statusbar-clock-badge">Qatar</span>
+          <strong className="statusbar-clock-time">{qatarTime}</strong>
+          <span className="statusbar-clock-tz">(GMT+3)</span>
+        </div>
       </div>
 
       <div className="statusbar-center">
-        <span>Powered by <strong>Vertexia</strong></span>
+        {systemState.currentUser?.isRemoteSession ? (
+          <span style={{ color: '#34d399', fontWeight: 700, fontSize: '11px', letterSpacing: '0.04em' }}>
+            ☁️ Cloud Guest Session: <strong>{(appSettings.garageName || 'Cloud Garage').toUpperCase()}</strong> · Host PC Data Protected
+          </span>
+        ) : (
+          <span>Powered by <strong>Vertexia</strong></span>
+        )}
       </div>
 
       <div>
@@ -1860,18 +2114,6 @@ function App() {
       </div>,
       document.body
     )}
-    {notice && createPortal(
-      <div className="toast" role="status" style={{ zIndex: 99999999 }}>
-        <span className="toast-icon-wrap">
-          <Check size={15} />
-        </span>
-        <span className="toast-content">{notice}</span>
-        <button aria-label="Dismiss notification" onClick={() => setNotice('')}>
-          <X size={15} />
-        </button>
-      </div>,
-      document.body
-    )}
     {modal === 'Add Part' ? (
       <AddPartModal
         isOpen={true}
@@ -1917,7 +2159,6 @@ function App() {
       </div>,
       document.body
     )}
-    <SplashScreen />
     </div>
   );
 }

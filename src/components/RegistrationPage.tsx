@@ -91,7 +91,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
           country: "",
           currency: "USD",
           operatingHours: "Mon – Sat: 8:00 AM – 8:00 PM",
-          logoUrl: "",
+          logoUrl: "Garage-crm-logo.png",
           taxRate: 0,
           invoicePrefix: "INV-",
           workOrderPrefix: "WO-",
