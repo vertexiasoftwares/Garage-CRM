@@ -6,11 +6,13 @@ backend/node_modules/
 dist/
 dist-installer/
 desktop-release/
+release-build/
 
 # Environment Variables & Secrets
 .env
 .env.local
 .env.production
+.env.*
 backend/.env
 backend/.env.*
 
@@ -28,16 +30,3 @@ electron_startup.log
 Thumbs.db
 .vscode/
 .idea/
-
-
-@"
-
-/desktop-release/
-/release-build/
-/dist/
-/dist-installer/
-/node_modules/
-.env
-.env.*
-backend/.env
-"@ | Add-Content .gitignore
