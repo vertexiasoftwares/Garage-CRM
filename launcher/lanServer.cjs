@@ -97,7 +97,7 @@ function loadAppConfig() {
   }
 
   return {
-    apiUrl: process.env.VITE_API_URL || 'https://garage-crm-api.vercel.app/api',
+    apiUrl: process.env.VITE_API_URL || 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api',
   };
 }
 
@@ -218,7 +218,7 @@ function createLanServer(options = {}) {
     if (parsedUrl.pathname === '/config.js') {
       const configScript = `// Auto-generated Garage CRM Suite Runtime Config
 window.__GARAGE_CONFIG__ = {
-  apiUrl: ${JSON.stringify(config.apiUrl || 'https://garage-crm-api.vercel.app/api')},
+  apiUrl: ${JSON.stringify(config.apiUrl || 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api')},
   lanIp: ${JSON.stringify(lanIp)},
   port: ${port},
   loadedAt: ${JSON.stringify(new Date().toISOString())}

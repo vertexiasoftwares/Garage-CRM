@@ -155,7 +155,7 @@ function startFrontend() {
 
     const staticRoot = path.join(appRoot, 'dist');
     const configPath = path.join(appRoot, 'app-config.json');
-    let appConfig = { apiUrl: 'https://garage-crm-api.vercel.app/api' };
+    let appConfig = { apiUrl: 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api' };
     try {
       if (fs.existsSync(configPath)) {
         appConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -210,7 +210,7 @@ function startFrontend() {
       if (parsedUrl.pathname === '/config.js') {
         const configScript = `// Auto-generated Garage CRM Suite Runtime Config
 window.__GARAGE_CONFIG__ = {
-  apiUrl: ${JSON.stringify(appConfig.apiUrl || 'https://garage-crm-api.vercel.app/api')},
+  apiUrl: ${JSON.stringify(appConfig.apiUrl || 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api')},
   lanIp: ${JSON.stringify(detectedLanIp)},
   port: ${frontendPort},
   loadedAt: ${JSON.stringify(new Date().toISOString())}
