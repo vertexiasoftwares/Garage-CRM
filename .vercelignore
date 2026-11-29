@@ -1,19 +1,15 @@
-# Exclude Frontend from Vercel deployment (Frontend is hosted locally on user PCs)
-src/
-dist/
-dist-installer/
+# Only exclude Electron, installer artifacts, and local binaries from Vercel
 desktop-release/
+dist-installer/
+release-build/
+installer/
 electron/
 launcher/
-installer/
-public/
-index.html
-vite.config.ts
-tsconfig.json
-tsconfig.app.json
-tsconfig.node.json
 *.iss
 *.bat
 app-config.json
 *.pid
 *.log
+backend/data/*.json
+tests/
+
