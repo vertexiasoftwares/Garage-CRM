@@ -27,13 +27,10 @@ import {
   ShoppingCart,
   Unlock,
   Users,
-  Wifi,
-  WifiOff,
   Wrench,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import DesktopTitlebar from './components/DesktopTitlebar';
 import MobileApp from './components/mobile/MobileApp';
 import PosBilling from './components/PosBilling';
 import NewIntake from './components/NewIntake';
@@ -79,7 +76,7 @@ function App() {
   const [dashboardDateFilter, setDashboardDateFilter] = useState<DateFilterValue>({ type: 'today' });
 
   // ─── Desktop Zoom & Fullscreen Controls ─────────────────────────────────────
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [, setIsFullscreen] = useState(false);
   const [isMobileMode, setIsMobileMode] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       if (window.location.hash === '#mobile' || window.location.search.includes('mobile=true')) {
@@ -92,16 +89,6 @@ function App() {
     }
     return false;
   });
-
-  const toggleMobileMode = () => {
-    setIsMobileMode((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('garage_crm_view_mode', next ? 'mobile' : 'desktop');
-      } catch (_) {}
-      return next;
-    });
-  };
   const [, setZoomLevel] = useState<number>(() => {
     try {
       const saved = localStorage.getItem('garage_crm_zoom_level');
@@ -633,39 +620,6 @@ function App() {
     (window as any).toast = showToast;
   }, [showToast, setNotice]);
 
-  // Real-time ticking Qatar Time (GMT+3)
-  const [qatarTime, setQatarTime] = useState(() => {
-    try {
-      return new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Qatar',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: true,
-      }).format(new Date());
-    } catch (_) {
-      return new Date().toLocaleTimeString();
-    }
-  });
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      try {
-        setQatarTime(
-          new Intl.DateTimeFormat('en-US', {
-            timeZone: 'Asia/Qatar',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: true,
-          }).format(new Date())
-        );
-      } catch (_) {
-        setQatarTime(new Date().toLocaleTimeString());
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
   const [sidebar, setSidebar] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -673,7 +627,6 @@ function App() {
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [supportSubmitted, setSupportSubmitted] = useState(false);
   const [supportForm, setSupportForm] = useState({ name: '', phone: '', category: 'General', message: '' });
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -736,17 +689,6 @@ function App() {
   const unreadNotifications = useMemo(() => {
     return allNotifications.filter(n => !readNotifIds.has(n.id));
   }, [allNotifications, readNotifIds]);
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
 
   useEffect(() => {
     const handleScrollLock = () => {
@@ -1081,13 +1023,6 @@ function App() {
 
   return (
     <div className="desktop-root-shell min-h-screen h-screen w-full flex flex-col overflow-hidden bg-[#16212f]">
-      <DesktopTitlebar
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={toggleFullscreen}
-        onToggleMobileView={toggleMobileMode}
-        isMobileView={isMobileMode}
-      />
-
       {systemState.loading ? (
         <div className="flex-1 min-h-0 flex items-center justify-center bg-white font-sans">
           <div className="flex flex-col items-center gap-3.5">
@@ -1796,43 +1731,6 @@ function App() {
     </div>
   </div>
   )}
-  <footer className="statusbar">
-      <div>
-        <span className="online-indicator-wrap" title={isOnline ? 'System Online (Atlas Cloud Database Active)' : 'System Offline (Local Workspace)'}>
-          <span className={`online-ping ${!isOnline ? 'offline' : ''}`} />
-          <span className={`online-core ${!isOnline ? 'offline' : ''}`} />
-        </span>
-        <span>{isOnline ? 'System Online' : 'System Offline (Local)'}</span>
-        {isOnline ? (
-          <Wifi size={15} className="wifi-animated" />
-        ) : (
-          <WifiOff size={15} style={{ color: '#ef4444' }} />
-        )}
-        <span className="footer-divider" />
-        <div className="statusbar-clock-pill" title="Qatar Local Time (GMT+3)">
-          <Clock3 size={14} />
-          <span className="statusbar-clock-badge">Qatar</span>
-          <strong className="statusbar-clock-time">{qatarTime}</strong>
-          <span className="statusbar-clock-tz">(GMT+3)</span>
-        </div>
-      </div>
-
-      <div className="statusbar-center">
-        {systemState.currentUser?.isRemoteSession ? (
-          <span style={{ color: '#34d399', fontWeight: 700, fontSize: '11px', letterSpacing: '0.04em' }}>
-            ☁️ Cloud Guest Session: <strong>{(appSettings.garageName || 'Cloud Garage').toUpperCase()}</strong> · Host PC Data Protected
-          </span>
-        ) : (
-          <span>Powered by <strong>Vertexia</strong></span>
-        )}
-      </div>
-
-      <div>
-        <span>Garage Workspace v1.0.0</span>
-        <button onClick={() => setShowHelpModal(true)}><CircleHelp size={15} />Help</button>
-        <button onClick={() => setShowSupportModal(true)}><Headset size={15} />Support</button>
-      </div>
-    </footer>
 
     {/* Help Modal */}
     {showHelpModal && createPortal(

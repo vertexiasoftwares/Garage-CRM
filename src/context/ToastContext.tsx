@@ -123,49 +123,49 @@ const ToastItem: React.FC<ToastItemData & { onClose: (id: string) => void }> = (
       initial="initial"
       animate="animate"
       exit="exit"
-      className={`${style.bg} ${style.border} border shadow-lg rounded-3xl p-4 flex items-center gap-4 min-w-[320px] max-w-md pointer-events-auto`}
+      className={`${style.bg} ${style.border} border shadow-md rounded-xl p-2.5 flex items-center gap-2.5 min-w-[240px] max-w-[340px] pointer-events-auto`}
       style={{
         backgroundColor: style.hex.bg,
         borderColor: style.hex.border,
         borderWidth: '1px',
         borderStyle: 'solid',
-        borderRadius: '24px',
-        padding: '16px 20px',
+        borderRadius: '12px',
+        padding: '9px 13px',
         display: 'flex',
         alignItems: 'center',
-        gap: '16px',
-        minWidth: '320px',
-        maxWidth: '440px',
-        boxShadow: '0 20px 45px -10px rgba(15, 23, 42, 0.22), 0 6px 16px rgba(0, 0, 0, 0.08)',
+        gap: '9px',
+        minWidth: '240px',
+        maxWidth: '340px',
+        boxShadow: '0 8px 20px -4px rgba(15, 23, 42, 0.16), 0 3px 8px rgba(0, 0, 0, 0.06)',
         pointerEvents: 'auto',
       }}
     >
       <div
-        className={`${style.iconBg} p-2 rounded-full shrink-0 flex items-center justify-center`}
+        className={`${style.iconBg} rounded-full shrink-0 flex items-center justify-center`}
         style={{
           backgroundColor: style.hex.iconBg,
           borderRadius: '9999px',
-          padding: '8px',
+          padding: '4px',
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          width: '40px',
-          height: '40px',
+          width: '26px',
+          height: '26px',
         }}
       >
-        <Icon size={24} className={style.iconColor} style={{ color: style.hex.iconColor }} />
+        <Icon size={14} className={style.iconColor} style={{ color: style.hex.iconColor }} />
       </div>
       <div className="flex-1 min-w-0" style={{ flex: 1, minWidth: 0 }}>
         {title && (
           <h4
-            className={`font-semibold ${style.titleColor} text-sm`}
+            className={`font-semibold ${style.titleColor}`}
             style={{
               fontWeight: 600,
               color: style.hex.titleColor,
-              fontSize: '14px',
-              margin: '0 0 2px 0',
-              lineHeight: 1.25,
+              fontSize: '11.5px',
+              margin: '0 0 1px 0',
+              lineHeight: 1.2,
             }}
           >
             {title}
@@ -173,13 +173,13 @@ const ToastItem: React.FC<ToastItemData & { onClose: (id: string) => void }> = (
         )}
         {message && (
           <p
-            className={`text-sm font-medium ${style.textColor}`}
+            className={`font-medium ${style.textColor}`}
             style={{
               fontWeight: 500,
               color: style.hex.textColor,
-              fontSize: '13.5px',
+              fontSize: '11px',
               margin: 0,
-              lineHeight: 1.35,
+              lineHeight: 1.25,
             }}
           >
             {message}
@@ -188,13 +188,13 @@ const ToastItem: React.FC<ToastItemData & { onClose: (id: string) => void }> = (
       </div>
       <button
         onClick={() => onClose(id)}
-        className="text-gray-400 hover:text-gray-600 transition-colors p-1"
+        className="text-gray-400 hover:text-gray-600 transition-colors"
         style={{
           color: '#9ca3af',
           background: 'transparent',
           border: 'none',
           cursor: 'pointer',
-          padding: '4px',
+          padding: '2px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -202,7 +202,7 @@ const ToastItem: React.FC<ToastItemData & { onClose: (id: string) => void }> = (
         type="button"
         aria-label="Close notification"
       >
-        <X size={18} />
+        <X size={13} />
       </button>
     </motion.div>
   );
@@ -321,20 +321,20 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {createPortal(
         <div
           id="crm-toast-container"
-          className="fixed z-[2147483647] flex flex-col gap-3 pointer-events-none"
+          className="fixed z-[2147483647] flex flex-col gap-2 pointer-events-none"
           style={{
             position: 'fixed',
-            bottom: '48px',
-            left: '24px',
+            bottom: '24px',
+            left: '20px',
             right: 'auto',
             top: 'auto',
             zIndex: 2147483647,
             pointerEvents: 'none',
             display: 'flex',
             flexDirection: 'column',
-            gap: '10px',
+            gap: '8px',
             alignItems: 'flex-start',
-            maxWidth: 'min(440px, calc(100vw - 48px))',
+            maxWidth: 'min(360px, calc(100vw - 40px))',
           }}
         >
           <AnimatePresence mode="popLayout">

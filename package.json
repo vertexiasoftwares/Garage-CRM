@@ -8,6 +8,7 @@
     "dev": "concurrently -n \"VITE,API\" -c \"cyan,green\" \"vite\" \"node backend/server.js\"",
     "client": "vite",
     "backend": "node backend/server.js",
+    "lan": "node scripts/lan-server.cjs",
     "app:run": "taskkill /F /IM \"Garage CRM Suite.exe\" /T 2>nul & timeout /t 1 /nobreak >nul & start \"\" \"desktop-release\\win-unpacked\\Garage CRM Suite.exe\"",
     "seed": "npm run seed --prefix backend",
     "build": "tsc -b && vite build",

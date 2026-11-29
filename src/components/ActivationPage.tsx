@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useToast } from '../context/ToastContext';
 import {
   KeyRound,
   Check,
@@ -34,6 +35,7 @@ export default function ActivationPage({
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const { showToast } = useToast();
 
   const contact = license.contact || {
     companyName: 'Vertexia Agency',
@@ -47,6 +49,7 @@ export default function ActivationPage({
     try {
       await navigator.clipboard.writeText(registration.businessId);
       setCopied(true);
+      showToast('Registration ID copied to clipboard!', 'info');
       setTimeout(() => setCopied(false), 2500);
     } catch (_) {
       setError('Select and copy your Registration ID below.');
@@ -65,15 +68,20 @@ export default function ActivationPage({
       const res = await licenseService.activate(key);
       setLicense(res.license);
       if (res.license.accessAllowed) {
+        showToast('License activated successfully! Welcome to Garage CRM.', 'success');
         setSuccessMsg('License activated successfully! Redirecting to sign in...');
         setTimeout(() => {
           onActivated();
         }, 1000);
       } else {
-        setError(res.license.message || 'Key accepted, but access is not granted. Contact company.');
+        const msg = res.license.message || 'Key accepted, but access is not granted. Contact company.';
+        setError(msg);
+        showToast(msg, 'warning');
       }
     } catch (err: any) {
-      setError(err.message || 'Activation failed. Please check the key and your connection.');
+      const msg = err.message || 'Activation failed. Please check the key and your connection.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -88,15 +96,20 @@ export default function ActivationPage({
       const res = await licenseService.refresh();
       setLicense(res.license);
       if (res.license.accessAllowed) {
+        showToast('License verified successfully!', 'success');
         setSuccessMsg('License verified successfully! Redirecting to sign in...');
         setTimeout(() => {
           onActivated();
         }, 1000);
       } else {
-        setError(res.license.message || 'A license key is required. Contact company.');
+        const msg = res.license.message || 'A license key is required. Contact company.';
+        setError(msg);
+        showToast(msg, 'warning');
       }
     } catch (_) {
-      setError('Verification failed. Check your internet connection.');
+      const msg = 'Verification failed. Check your internet connection.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }

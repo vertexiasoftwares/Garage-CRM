@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useToast } from '../context/ToastContext';
 import {
   ShieldCheck,
   User,
@@ -36,6 +37,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { showToast } = useToast();
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -46,12 +48,16 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
     setError('');
 
     if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match. Please recheck.');
+      const msg = 'Passwords do not match. Please recheck.';
+      setError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
     if (formData.password.length < 4) {
-      setError('Password should be at least 4 characters long.');
+      const msg = 'Password should be at least 4 characters long.';
+      setError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
@@ -112,9 +118,12 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
         window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: initialSettings }));
       } catch (_) {}
 
+      showToast('Registration successful! Please activate your workshop license.', 'success');
       onRegistered(res.registration);
     } catch (err: any) {
-      setError(err.message || 'Registration failed. Check network connection.');
+      const msg = err.message || 'Registration failed. Check network connection.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }

@@ -688,7 +688,7 @@ function createWindow() {
 
     mainWindow = new BrowserWindow({
       title: 'Garage CRM Suite - Vertexia',
-      frame: false,
+      frame: true,
       thickFrame: true,
       width: winWidth,
       height: winHeight,

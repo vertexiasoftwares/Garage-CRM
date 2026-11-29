@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useToast } from '../context/ToastContext';
 import {
   Lock,
   KeyRound,
@@ -30,6 +31,7 @@ export default function LicenseLockedPage({
   onUnlocked,
   onLogout,
 }: LicenseLockedPageProps) {
+  const { showToast } = useToast();
   const [key, setKey] = useState('');
   const [license, setLicense] = useState<LicenseStatus>(initialLicense);
   const [busy, setBusy] = useState(false);
@@ -52,9 +54,11 @@ export default function LicenseLockedPage({
     try {
       await navigator.clipboard.writeText(businessId);
       setCopiedId(true);
+      showToast('Registration ID copied to clipboard.', 'info');
       setTimeout(() => setCopiedId(false), 2500);
     } catch (_) {
       setError('Select and copy your Registration ID manually.');
+      showToast('Select and copy your Registration ID manually.', 'warning');
     }
   };
 
@@ -62,6 +66,7 @@ export default function LicenseLockedPage({
     e.preventDefault();
     if (!key.trim()) {
       setError('Please enter a valid renewal license key.');
+      showToast('Please enter a valid renewal license key.', 'warning');
       return;
     }
 
@@ -74,14 +79,19 @@ export default function LicenseLockedPage({
       if (res.license?.accessAllowed) {
         setLicense(res.license);
         setSuccessMsg('License renewed successfully! Unlocking your workshop...');
+        showToast('License renewed successfully! Unlocking your workshop...', 'success');
         setTimeout(() => {
           onUnlocked();
         }, 1200);
       } else {
-        setError(res.license?.message || 'Key accepted but license is not yet active. Contact agency.');
+        const msg = res.license?.message || 'Key accepted but license is not yet active. Contact agency.';
+        setError(msg);
+        showToast(msg, 'warning');
       }
     } catch (err: any) {
-      setError(err.message || 'Renewal activation failed. Check the key and try again.');
+      const msg = err.message || 'Renewal activation failed. Check the key and try again.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -97,15 +107,20 @@ export default function LicenseLockedPage({
       if (res.license?.accessAllowed) {
         setLicense(res.license);
         setSuccessMsg('Active license verified from agency cloud! Unlocking...');
+        showToast('Active license verified from agency cloud! Unlocking...', 'success');
         setTimeout(() => {
           onUnlocked();
         }, 1200);
       } else {
         setLicense(res.license);
-        setError(res.license?.message || 'Agency has not yet renewed this license key. Please contact support.');
+        const msg = res.license?.message || 'Agency has not yet renewed this license key. Please contact support.';
+        setError(msg);
+        showToast(msg, 'warning');
       }
     } catch (err: any) {
-      setError(err.message || 'Could not verify license status online.');
+      const msg = err.message || 'Could not verify license status online.';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setBusy(false);
     }
