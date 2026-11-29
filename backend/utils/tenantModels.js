@@ -99,8 +99,17 @@ function createModelProxy(modelName, defaultModel, schema) {
     registerModelSchema(modelName, schema, defaultModel);
   }
 
+  const customStatics = (schema && schema.statics) ? schema.statics : {};
+
   return new Proxy(defaultModel, {
     get(target, prop, receiver) {
+      // 1. Pure cryptographic / schema static utility methods can run without DB context
+      if (typeof prop === 'string' && typeof customStatics[prop] === 'function') {
+        const staticFn = customStatics[prop];
+        return staticFn.bind(target);
+      }
+
+      // 2. Database-backed model operations strictly require tenant context in cloud environment
       const activeModel = resolveModel(modelName, defaultModel);
       const val = Reflect.get(activeModel, prop, receiver);
       if (typeof val === 'function') {
@@ -135,10 +144,29 @@ function createModelProxy(modelName, defaultModel, schema) {
   });
 }
 
+/**
+ * Execute a callback inside a tenant-isolated AsyncLocalStorage execution context.
+ */
+function runWithTenant(tenantDbName, callback) {
+  if (!tenantDbName) {
+    throw new Error('Tenant database name is required to run with tenant context.');
+  }
+  const tenant = getTenantModels(tenantDbName);
+  return tenantStorage.run(
+    {
+      tenantDb: tenant.tenantDb,
+      tenantDbName,
+      models: tenant.models,
+    },
+    callback
+  );
+}
+
 module.exports = {
   tenantStorage,
   registerModelSchema,
   getTenantModels,
   resolveModel,
   createModelProxy,
+  runWithTenant,
 };

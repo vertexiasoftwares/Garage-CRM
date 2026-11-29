@@ -783,8 +783,9 @@ app.whenReady().then(async () => {
     await startFrontend();
     debugLog(`startFrontend ready on port ${frontendPort}`);
     const browserUrl = `http://${detectedLanIp}:${frontendPort}/`;
-    shell.openExternal(browserUrl);
-    debugLog(`[BROWSER LAUNCH] Automatically opened default browser at: ${browserUrl}`);
+    // Note: External browser is NOT automatically opened on normal desktop startup.
+    // The Electron window displays the app locally, and browserUrl remains accessible on LAN.
+    debugLog(`[LAN SERVER] Local LAN endpoint ready at: ${browserUrl}`);
   } catch (err) {
     debugLog(`startFrontend error: ${err.message}`);
   }
@@ -811,11 +812,6 @@ app.whenReady().then(async () => {
 });
 
 app.on('second-instance', () => {
-  detectedLanIp = getActiveLanIpv4();
-  const browserUrl = `http://${detectedLanIp}:${frontendPort}/`;
-  shell.openExternal(browserUrl);
-  debugLog(`[SECOND INSTANCE] Reopened default browser at: ${browserUrl}`);
-
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();

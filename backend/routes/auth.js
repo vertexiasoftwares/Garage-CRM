@@ -7,7 +7,7 @@ const { switchDatabase } = require('../config/db');
 const mongoose = require('mongoose');
 const { signToken } = require('../utils/jwt');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
-const { getTenantModels } = require('../utils/tenantModels');
+const { getTenantModels, runWithTenant } = require('../utils/tenantModels');
 
 const ALL_TABS = [
   'Dashboard',
@@ -42,66 +42,73 @@ router.post('/remote-login', async (req, res) => {
       return res.status(403).json({ success: false, message: 'This cloud account has been deactivated.' });
     }
 
-    // Switch this process connection temporarily if running desktop local
     const targetDb = centralUser.databaseName;
-    if (targetDb && !process.env.VERCEL) {
+    if (!targetDb) {
+      return res.status(500).json({ success: false, message: 'User database not assigned.' });
+    }
+
+    // Switch this process connection temporarily if running desktop local
+    if (!process.env.VERCEL) {
       try {
         await switchDatabase(targetDb);
       } catch (_) {}
     }
 
-    const tenant = targetDb ? getTenantModels(targetDb) : null;
-    const SettingModel = tenant ? tenant.models.Setting : require('../models/Setting');
-    const LicenseModel = tenant ? tenant.models.License : require('../models/License');
-
     // DO NOT touch host PC's license-store.json! Host registration remains 100% intact!
     const workshop = await centralDirectory.findWorkshop(centralUser.businessId);
 
-    let settingsDoc = await SettingModel.findOne();
-    if (!settingsDoc) {
-      settingsDoc = {
-        garageName: workshop?.businessName || centralUser.fullName || 'Remote Workshop',
-        facilitySubtitle: `${workshop?.city ? workshop.city + ' ' : ''}Workshop Facility`,
-        ownerName: workshop?.ownerName || centralUser.fullName,
-        ownerRole: 'Garage Owner',
-        phone: workshop?.phone || '',
-        whatsapp: workshop?.phone || '',
-        email: workshop?.email || '',
-        city: workshop?.city || '',
-        currency: 'USD',
-        logoUrl: workshop?.logoUrl || '',
-      };
-    }
+    // Run tenant-scoped model queries inside tenant context
+    const { settingsDoc, remoteLicense, licenseDoc } = await runWithTenant(targetDb, async () => {
+      const SettingModel = require('../models/Setting');
+      const LicenseModel = require('../models/License');
 
-    // Ensure active license document for remote workshop
-    let licenseDoc = await LicenseModel.findOne().sort({ createdAt: -1 });
-    if (!licenseDoc) {
-      const newLicense = {
-        businessId: centralUser.businessId,
-        businessName: workshop?.businessName || settingsDoc.garageName || centralUser.fullName,
-        businessType: 'Auto Workshop / Garage',
-        databaseName: targetDb,
-        ownerName: workshop?.ownerName || centralUser.fullName,
-        phone: workshop?.phone || settingsDoc.phone || '',
-        city: workshop?.city || settingsDoc.city || '',
-        deviceId: 'cloud_remote_device',
-        status: 'ACTIVE',
-        licenseType: 'PERMANENT',
-        licenseKey: 'MK-PERMANENT-CLOUD-ACTIVATED',
-        registeredAt: new Date(),
-        activatedAt: new Date(),
-      };
-      licenseDoc = await LicenseModel.create(newLicense).catch(() => newLicense);
-    }
+      let sDoc = await SettingModel.findOne();
+      if (!sDoc) {
+        sDoc = {
+          garageName: workshop?.businessName || centralUser.fullName || 'Remote Workshop',
+          facilitySubtitle: `${workshop?.city ? workshop.city + ' ' : ''}Workshop Facility`,
+          ownerName: workshop?.ownerName || centralUser.fullName,
+          ownerRole: 'Garage Owner',
+          phone: workshop?.phone || '',
+          whatsapp: workshop?.phone || '',
+          email: workshop?.email || '',
+          city: workshop?.city || '',
+          currency: 'USD',
+          logoUrl: workshop?.logoUrl || '',
+        };
+      }
 
-    const remoteLicense = {
-      status: licenseDoc.status || 'ACTIVE',
-      accessAllowed: licenseDoc.status === 'ACTIVE',
-      license_type: licenseDoc.licenseType || 'PERMANENT',
-      expires_at: licenseDoc.expiresAt || null,
-      key_hint: licenseDoc.licenseKey ? licenseDoc.licenseKey.slice(-8) : 'CLOUD-KEY',
-      message: 'Cloud workshop authenticated successfully.',
-    };
+      let lDoc = await LicenseModel.findOne().sort({ createdAt: -1 });
+      if (!lDoc) {
+        const newLicense = {
+          businessId: centralUser.businessId,
+          businessName: workshop?.businessName || sDoc.garageName || centralUser.fullName,
+          businessType: 'Auto Workshop / Garage',
+          databaseName: targetDb,
+          ownerName: workshop?.ownerName || centralUser.fullName,
+          phone: workshop?.phone || sDoc.phone || '',
+          city: workshop?.city || sDoc.city || '',
+          deviceId: 'cloud_remote_device',
+          status: 'ACTIVE',
+          licenseType: 'PERMANENT',
+          licenseKey: 'MK-PERMANENT-CLOUD-ACTIVATED',
+          registeredAt: new Date(),
+          activatedAt: new Date(),
+        };
+        lDoc = await LicenseModel.create(newLicense).catch(() => newLicense);
+      }
+
+      const rLicense = {
+        status: lDoc.status || 'ACTIVE',
+        accessAllowed: lDoc.status === 'ACTIVE',
+        license_type: lDoc.licenseType || 'PERMANENT',
+        expires_at: lDoc.expiresAt || null,
+        key_hint: lDoc.licenseKey ? lDoc.licenseKey.slice(-8) : 'CLOUD-KEY',
+        message: 'Cloud workshop authenticated successfully.',
+      };
+
+      return { settingsDoc: sDoc, remoteLicense: rLicense, licenseDoc: lDoc };
+    });
 
     const token = signToken({
       sub: String(centralUser._id || centralUser.username_normalized),
@@ -171,22 +178,33 @@ router.post('/login', async (req, res) => {
     }
 
     const normalized = username.toLowerCase().trim();
-    let user = await User.findOne({ username: normalized });
-    let authenticated = false;
 
     // Check host machine registration
     const currentStatus = await licenseManager.getStatus();
     const currentReg = currentStatus?.registration;
     const currentBusinessId = currentReg?.businessId;
+    const hostDbName = currentReg?.databaseName || (typeof getStoredDatabaseName === 'function' ? getStoredDatabaseName() : null) || 'garage_system_master';
 
-    if (user && user.verifyPassword(password)) {
-      authenticated = true;
+    let user = null;
+    let authenticated = false;
+    let centralUser = null;
+
+    // 1. Try authenticating against local host database if registered / configured
+    if (currentReg?.databaseName || !process.env.VERCEL) {
+      try {
+        await runWithTenant(hostDbName, async () => {
+          const localUser = await User.findOne({ username: normalized });
+          if (localUser && localUser.verifyPassword(password)) {
+            user = localUser;
+            authenticated = true;
+          }
+        });
+      } catch (_) {}
     }
 
-    // If user is not found or not authenticated in current local database:
-    // Check MongoDB Atlas Central User Directory (enables multi-PC login from ANY machine!)
+    // 2. If not authenticated locally, check MongoDB Atlas Central User Directory (enables multi-PC login)
     if (!authenticated) {
-      const centralUser = await centralDirectory.findUser(normalized);
+      centralUser = await centralDirectory.findUser(normalized);
       if (centralUser && User.verifyPassword(password, centralUser.salt, centralUser.passwordHash)) {
         if (!centralUser.isActive) {
           return res.status(403).json({ success: false, message: 'This user account has been disabled. Contact workshop owner.' });
@@ -203,10 +221,16 @@ router.post('/login', async (req, res) => {
           });
         }
 
-        // Switch this PC's connection directly to that workshop's Atlas database
         const targetDb = centralUser.databaseName;
-        if (targetDb) {
-          await switchDatabase(targetDb);
+        if (!targetDb) {
+          return res.status(500).json({ success: false, message: 'Tenant database not assigned to user.' });
+        }
+
+        // Switch this PC's connection directly to that workshop's Atlas database if local desktop
+        if (!process.env.VERCEL) {
+          try {
+            await switchDatabase(targetDb);
+          } catch (_) {}
         }
 
         // Only persist if this is a fresh unconfigured machine or the same business
@@ -231,19 +255,23 @@ router.post('/login', async (req, res) => {
           });
         }
 
-        // Find or replicate user in the newly connected database
-        user = await User.findOne({ username: normalized });
-        if (!user) {
-          user = await User.create({
-            username: centralUser.username_normalized,
-            fullName: centralUser.fullName,
-            passwordHash: centralUser.passwordHash,
-            salt: centralUser.salt,
-            role: centralUser.role,
-            allowedTabs: centralUser.allowedTabs,
-            isActive: true,
-          });
-        }
+        // Find or replicate user inside the target tenant database context
+        await runWithTenant(targetDb, async () => {
+          let tenantUser = await User.findOne({ username: normalized });
+          if (!tenantUser) {
+            tenantUser = await User.create({
+              username: centralUser.username_normalized,
+              fullName: centralUser.fullName,
+              passwordHash: centralUser.passwordHash,
+              salt: centralUser.salt,
+              role: centralUser.role,
+              allowedTabs: centralUser.allowedTabs,
+              isActive: true,
+            });
+          }
+          user = tenantUser;
+        });
+
         authenticated = true;
       }
     }
@@ -266,33 +294,36 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    user.lastLoginAt = new Date();
-    await user.save();
-
-    // Retrieve workshop settings and logo from this database or central directory
-    const Setting = require('../models/Setting');
-    let settingsDoc = await Setting.findOne();
-    if (!settingsDoc) {
-      const status = await licenseManager.getStatus();
-      const reg = status.registration || {};
-      settingsDoc = {
-        garageName: reg.businessName || 'Garage Workshop',
-        facilitySubtitle: `${reg.city ? reg.city + ' ' : ''}Workshop Facility`,
-        ownerName: reg.ownerName || user.fullName || 'Workshop Owner',
-        ownerRole: 'Garage Owner',
-        phone: reg.phone || '',
-        whatsapp: reg.phone || '',
-        email: reg.email || '',
-        city: reg.city || '',
-        address: reg.city || '',
-        currency: reg.currency || 'USD',
-        logoUrl: reg.logoUrl || '',
-      };
-    }
-
     const { getStoredDatabaseName } = require('../config/db');
-    const userDbName = (centralUser && centralUser.databaseName) || targetDb || (currentReg && currentReg.databaseName) || getStoredDatabaseName() || 'garage_system_master';
+    const userDbName = (centralUser && centralUser.databaseName) || (currentReg && currentReg.databaseName) || (typeof getStoredDatabaseName === 'function' ? getStoredDatabaseName() : null) || hostDbName;
     const userBusinessId = (centralUser && centralUser.businessId) || currentBusinessId || (currentReg && currentReg.businessId) || 'local_workshop';
+
+    // Update lastLoginAt and fetch settings inside the user's tenant database context
+    const settingsDoc = await runWithTenant(userDbName, async () => {
+      user.lastLoginAt = new Date();
+      await user.save();
+
+      const Setting = require('../models/Setting');
+      let sDoc = await Setting.findOne();
+      if (!sDoc) {
+        const status = await licenseManager.getStatus();
+        const reg = status.registration || {};
+        sDoc = {
+          garageName: reg.businessName || 'Garage Workshop',
+          facilitySubtitle: `${reg.city ? reg.city + ' ' : ''}Workshop Facility`,
+          ownerName: reg.ownerName || user.fullName || 'Workshop Owner',
+          ownerRole: 'Garage Owner',
+          phone: reg.phone || '',
+          whatsapp: reg.phone || '',
+          email: reg.email || '',
+          city: reg.city || '',
+          address: reg.city || '',
+          currency: reg.currency || 'USD',
+          logoUrl: reg.logoUrl || '',
+        };
+      }
+      return sDoc;
+    });
 
     const token = signToken({
       sub: String(user._id || user.id),
