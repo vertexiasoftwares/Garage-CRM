@@ -68,7 +68,7 @@ backendProcess.on('error', (err) => {
 // 2. Start Frontend HTTP Server
 const staticRoot = path.join(appRoot, 'dist');
 const configPath = path.join(appRoot, 'app-config.json');
-let appConfig = { apiUrl: 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api' };
+let appConfig = { apiUrl: 'https://garage-crm-dqk8.vercel.app/api' };
 try {
   if (fs.existsSync(configPath)) {
     appConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));

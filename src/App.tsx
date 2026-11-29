@@ -1282,6 +1282,11 @@ function App() {
             <span>Sign Out</span>
           </button>
         </div>
+
+        <div className="sidebar-powered-by">
+          <span className="sidebar-powered-label">Powered by</span>
+          <span className="sidebar-powered-brand">Vertexia</span>
+        </div>
       </nav>
     </aside>
     {sidebar && <button aria-label="Close navigation" className="sidebar-scrim" onClick={() => setSidebar(false)} />}
@@ -1292,14 +1297,14 @@ function App() {
           <div
             className="topbar-suite-pill"
             onClick={() => navigate('Dashboard')}
-            title="Garage CRM Suite - Click to return to Dashboard"
+            title="Vertexia Garage CRM - Click to return to Dashboard"
           >
             <div className="topbar-suite-icon">
               <Wrench size={20} strokeWidth={2.4} />
             </div>
             <div className="topbar-suite-details">
               <div className="topbar-suite-title-row">
-                <span className="topbar-suite-title">GARAGE CRM SUITE</span>
+                <span className="topbar-suite-title">VERTEXIA GARAGE CRM</span>
                 <span className="topbar-suite-tag">
                   <span className="dot" />
                   Active

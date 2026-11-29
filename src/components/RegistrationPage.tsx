@@ -150,7 +150,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
               <Wrench size={24} className="text-[#f95932]" />
             </div>
             <div className="text-left">
-              <h1 className="text-xl font-bold tracking-tight text-white leading-tight">Garage CRM Suite</h1>
+              <h1 className="text-xl font-bold tracking-tight text-white leading-tight">Vertexia Garage CRM</h1>
               <p className="text-xs text-slate-400">Workshop Setup &amp; Onboarding</p>
             </div>
           </div>
@@ -515,7 +515,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
           </form>
 
           <p className="text-[11px] text-slate-400 text-center uppercase font-bold tracking-widest mt-8">
-            Garage CRM Suite · Cloud Workspace System
+            Vertexia Garage CRM · Version 2.0
           </p>
         </div>
       </div>

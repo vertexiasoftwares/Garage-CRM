@@ -1,7 +1,10 @@
 {
-  "name": "garage-workspace",
+  "name": "vertexia-garage-crm",
+  "productName": "Vertexia Garage CRM",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
+  "description": "Vertexia Garage CRM - Version 2.0",
+  "author": "Vertexia",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {

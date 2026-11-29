@@ -1,6 +1,6 @@
-// Default fallback config for local development
+// Default fallback config for web / cloud production
 window.__GARAGE_CONFIG__ = window.__GARAGE_CONFIG__ || {
-  apiUrl: "/api",
+  apiUrl: "https://garage-crm-dqk8.vercel.app/api",
   lanIp: "127.0.0.1",
   port: 8080
 };

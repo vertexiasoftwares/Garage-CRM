@@ -89,27 +89,22 @@
 
 @font-face {
   font-family: "LunaObscura";
-  src: url("https://db.onlinewebfonts.com/t/8fc35c18e97d948d4cf7ed28e89a253c.woff2") format("woff2"),
-       url("https://db.onlinewebfonts.com/t/8fc35c18e97d948d4cf7ed28e89a253c.woff") format("woff"),
-       url("https://db.onlinewebfonts.com/t/8fc35c18e97d948d4cf7ed28e89a253c.ttf") format("truetype");
-  font-weight: 400;
+  src: url("/fonts/LunaObscura.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
   font-family: "HS_LunaObscura";
-  src: url("https://db.onlinewebfonts.com/t/8fc35c18e97d948d4cf7ed28e89a253c.woff2") format("woff2"),
-       url("https://db.onlinewebfonts.com/t/8fc35c18e97d948d4cf7ed28e89a253c.woff") format("woff"),
-       url("https://db.onlinewebfonts.com/t/8fc35c18e97d948d4cf7ed28e89a253c.ttf") format("truetype");
-  font-weight: 400;
+  src: url("/fonts/LunaObscura.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -485,6 +480,39 @@ button:disabled { cursor: default; }
 }
 .nav-item.nav-logout-item:hover svg {
   color: #fca5a5;
+}
+
+/* Sidebar — Powered by Vertexia footer branding */
+.sidebar-powered-by {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px 14px;
+  gap: 2px;
+  overflow: hidden;
+  transition: opacity 300ms ease;
+}
+.sidebar-powered-label {
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.22);
+  white-space: nowrap;
+}
+.sidebar-powered-brand {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.35);
+  white-space: nowrap;
+}
+/* Hide text when sidebar is minimised (icons-only mode) */
+.sidebar.is-minimized:not(:hover):not(.is-hover-expanded) .sidebar-powered-by {
+  opacity: 0;
+  pointer-events: none;
 }
 .nav-item span {
   display: inline-block;
@@ -5435,7 +5463,7 @@ select option:hover {
 .dashboard-header-title h2 {
   font-family: 'LunaObscura', 'HS_LunaObscura', 'Syncopate', 'Michroma', sans-serif;
   font-size: 20px;
-  font-weight: 400;
+  font-weight: 700;
   letter-spacing: -0.02em;
   text-transform: uppercase;
   color: #172640;
@@ -5465,7 +5493,7 @@ select option:hover {
   line-height: 1.2 !important;
 }
 
-/* Primary tab main headings - Bold and prominent */
+/* Primary tab main headings - LunaObscura Bold */
 .dashboard-header-title h2,
 .pos-heading h1,
 .intake-heading h1,
@@ -5479,11 +5507,11 @@ select option:hover {
 .users-page-title h1,
 .settings-page header h1,
 .settings-page h1 {
-  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-size: 26px !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.03em !important;
-  text-transform: none !important;
+  font-family: 'LunaObscura', 'HS_LunaObscura', 'Syncopate', 'Michroma', 'Rajdhani', sans-serif !important;
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  text-transform: uppercase !important;
   color: #0f172a !important;
   line-height: 1.2 !important;
   margin: 0 0 2px 0 !important;

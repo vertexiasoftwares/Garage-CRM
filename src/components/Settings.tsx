@@ -516,7 +516,7 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
     try {
       const backupData = {
         exportedAt: new Date().toISOString(),
-        version: "1.0.0",
+        version: "2.0.0",
         settings,
         services,
         invoices: JSON.parse(localStorage.getItem("garage-pos-invoices") || "[]"),
@@ -2239,11 +2239,11 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
               </div>
 
               <div style={{ padding: "12px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                <span style={{ fontSize: "11px", color: "#64748b" }}>Client Version</span>
+                <span style={{ fontSize: "11px", color: "#64748b" }}>Application Version</span>
                 <strong style={{ display: "block", fontSize: "16px", color: "#0f172a", marginTop: "2px" }}>
-                  Garage Workspace v1.0.0
+                  Vertexia Garage CRM — Version 2.0
                 </strong>
-                <span style={{ fontSize: "10px", color: "#64748b" }}>Production Build</span>
+                <span style={{ fontSize: "10px", color: "#64748b" }}>Publisher: Vertexia (v2.0.0)</span>
               </div>
             </div>
           </div>

@@ -144,7 +144,7 @@ export default function ActivationPage({
               <Wrench size={24} className="text-[#f95932]" />
             </div>
             <div className="text-left">
-              <h1 className="text-xl font-bold tracking-tight text-white leading-tight">Garage CRM Suite</h1>
+              <h1 className="text-xl font-bold tracking-tight text-white leading-tight">Vertexia Garage CRM</h1>
               <p className="text-xs text-slate-400">License Key &amp; System Activation</p>
             </div>
           </div>
