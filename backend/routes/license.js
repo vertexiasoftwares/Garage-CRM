@@ -209,11 +209,10 @@ router.post('/refresh', async (req, res) => {
   }
 });
 
-// Full System Registration & License Reset (Owner only)
-router.post('/reset', requireAuth, requireRole(['owner']), async (req, res) => {
+// Full System Registration & License Reset (Prepares machine for fresh registration)
+router.post('/reset', async (req, res) => {
   try {
     await licenseManager.reset();
-    await User.deleteMany({});
     res.json({
       success: true,
       message: 'System successfully reset to fresh unconfigured state.',

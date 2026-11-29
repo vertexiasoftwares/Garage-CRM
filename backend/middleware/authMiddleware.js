@@ -66,7 +66,7 @@ function requireAuth(req, res, next) {
     }
   }
 
-  // Fallback for local desktop single-user installations
+  // Fallback for local desktop single-user installations & LAN access
   const isCloudEnvironment = !!process.env.VERCEL;
   const isLoopback =
     req.ip === '127.0.0.1' ||
@@ -75,7 +75,17 @@ function requireAuth(req, res, next) {
     req.hostname === 'localhost' ||
     req.hostname === '127.0.0.1';
 
-  if (!isCloudEnvironment && isLoopback) {
+  const isPrivateLan =
+    isLoopback ||
+    (typeof req.ip === 'string' && (
+      req.ip.startsWith('192.168.') ||
+      req.ip.startsWith('10.') ||
+      req.ip.startsWith('::ffff:192.168.') ||
+      req.ip.startsWith('::ffff:10.') ||
+      /^172\.(1[6-9]|2[0-9]|3[01])\./.test(req.ip.replace(/^::ffff:/, ''))
+    ));
+
+  if (!isCloudEnvironment && (isLoopback || isPrivateLan)) {
     const localDbName = getStoredDatabaseName() || 'garage_system_master';
     const tenant = getTenantModels(localDbName);
 

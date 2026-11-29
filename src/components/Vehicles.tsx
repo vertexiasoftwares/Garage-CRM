@@ -55,7 +55,7 @@ function Vehicles(props: { notify: (message: string) => void; onAdd?: () => void
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [typeFilter, setTypeFilter] = useState("All Vehicle Types");
-  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ type: 'today' });
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ type: 'all' });
   const [page, setPage] = useState(1);
   const [viewInfoTarget, setViewInfoTarget] = useState<ViewInfoTarget | null>(null);
 

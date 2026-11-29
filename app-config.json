@@ -1,5 +1,5 @@
 {
-  "apiUrl": "https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api",
+  "apiUrl": "/api",
   "port": 8080,
   "description": "Garage CRM Suite Cloud API & Local LAN Server Configuration"
 }

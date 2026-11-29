@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, AlertCircle, Info, X, AlertTriangle } from 'lucide-react';
@@ -210,6 +210,7 @@ const ToastItem: React.FC<ToastItemData & { onClose: (id: string) => void }> = (
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItemData[]>([]);
+  const timeoutRef = useRef<number | null>(null);
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
@@ -273,12 +274,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
 
-      setToasts((prev) => [...prev, { id, message, type, title: displayTitle }]);
+      // Always show only one single toast at a time (never stack multiple duplicates going up the screen)
+      if (timeoutRef.current) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
 
-      // Auto remove after 4.5 seconds
-      window.setTimeout(() => {
+      setToasts([{ id, message, type, title: displayTitle }]);
+
+      // Auto remove after 3.8 seconds
+      timeoutRef.current = window.setTimeout(() => {
         removeToast(id);
-      }, 4500);
+      }, 3800);
 
       return id;
     },

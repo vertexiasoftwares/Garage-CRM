@@ -101,15 +101,35 @@ function createModelProxy(modelName, defaultModel, schema) {
 
   const customStatics = (schema && schema.statics) ? schema.statics : {};
 
+  // Standard non-query metadata properties and introspection methods that do not access DB data
+  const staticPassThrough = new Set([
+    'schema',
+    'modelName',
+    'prototype',
+    'name',
+    'inspect',
+    'toString',
+    'valueOf',
+    'discriminators',
+    'base',
+    'events',
+    'db',
+  ]);
+
   return new Proxy(defaultModel, {
     get(target, prop, receiver) {
-      // 1. Pure cryptographic / schema static utility methods can run without DB context
+      // 1. Symbol or standard metadata properties pass directly to defaultModel without DB context
+      if (typeof prop === 'symbol' || staticPassThrough.has(prop)) {
+        return Reflect.get(target, prop, receiver);
+      }
+
+      // 2. Pure cryptographic / schema static utility methods can run without DB context
       if (typeof prop === 'string' && typeof customStatics[prop] === 'function') {
         const staticFn = customStatics[prop];
         return staticFn.bind(target);
       }
 
-      // 2. Database-backed model operations strictly require tenant context in cloud environment
+      // 3. Database-backed model operations strictly require tenant context in cloud environment
       const activeModel = resolveModel(modelName, defaultModel);
       const val = Reflect.get(activeModel, prop, receiver);
       if (typeof val === 'function') {
@@ -130,16 +150,13 @@ function createModelProxy(modelName, defaultModel, schema) {
       return Reflect.apply(activeModel, thisArg, argArray);
     },
     has(target, prop) {
-      const activeModel = resolveModel(modelName, defaultModel);
-      return Reflect.has(activeModel, prop);
+      return Reflect.has(target, prop);
     },
     ownKeys(target) {
-      const activeModel = resolveModel(modelName, defaultModel);
-      return Reflect.ownKeys(activeModel);
+      return Reflect.ownKeys(target);
     },
     getOwnPropertyDescriptor(target, prop) {
-      const activeModel = resolveModel(modelName, defaultModel);
-      return Reflect.getOwnPropertyDescriptor(activeModel, prop);
+      return Reflect.getOwnPropertyDescriptor(target, prop);
     },
   });
 }

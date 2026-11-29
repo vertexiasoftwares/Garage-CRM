@@ -118,6 +118,8 @@ function App() {
   useEffect(() => {
     let isMounted = true;
 
+    const isDesktop = typeof window !== 'undefined' && !!(window as any).desktopApp;
+
     const applyZoom = (target: number) => {
       if (typeof target !== 'number' || isNaN(target) || target < 0.5 || target > 2.5) {
         target = 1.0;
@@ -128,8 +130,9 @@ function App() {
 
       if (window.desktopApp?.setZoomFactor) {
         window.desktopApp.setZoomFactor(target);
-      } else {
-        document.documentElement.style.zoom = target.toString();
+      } else if (!isDesktop) {
+        // In browser, clear non-standard style.zoom to let native browser zoom render cleanly
+        document.documentElement.style.zoom = '';
       }
       if (document.body.style.zoom) {
         document.body.style.zoom = '';
@@ -179,6 +182,7 @@ function App() {
     };
 
     const handleWheel = (e: WheelEvent) => {
+      if (!isDesktop) return; // In browser, allow native browser zoom
       if (e.ctrlKey) {
         e.preventDefault();
         setZoomLevel((current) => {
@@ -196,6 +200,7 @@ function App() {
         toggleFullscreen();
         return;
       }
+      if (!isDesktop) return; // In browser, allow native browser zoom
       if (e.ctrlKey) {
         if (e.key === '=' || e.key === '+') {
           e.preventDefault();

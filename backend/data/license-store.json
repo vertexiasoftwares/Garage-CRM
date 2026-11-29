@@ -1,27 +1,17 @@
 {
   "registration": {
-    "businessId": "biz_gar_mvxp6dh5_be02f35e",
-    "businessName": "TAHA",
-    "businessType": "Auto Workshop / Garage [DB: garage_taha_be02f35e]",
-    "databaseName": "garage_taha_be02f35e",
-    "ownerName": "TAHA",
-    "phone": "1281820912",
+    "businessId": "biz_gar_mx1tn6ll_77ec3f6d",
+    "businessName": "Taha",
+    "businessType": "Auto Workshop / Garage [DB: garage_taha_77ec3f6d]",
+    "databaseName": "garage_taha_77ec3f6d",
+    "ownerName": "Taha",
+    "phone": "21i981298719",
     "email": "",
     "city": "Karachi",
+    "licenseKey": "MK-31AD0647-6D703EB6-280801E6-271798C2",
     "status": "ACTIVE",
-    "licenseType": "DATED",
-    "expiresAt": "2027-11-03T23:59:59.999Z",
-    "licenseKey": "MK-3D23E5C9-B6107AE8-A92307CA-90D61109",
-    "keyHash": "29b09af2644437179a96e4e28a035157f897e992b689ff43fe9aeb3d18e4fd69",
-    "receipt": "eyJ2ZXJzaW9uIjoxLCJwcm9kdWN0IjoibWVka2l0LXBvcyIsImJ1c2luZXNzSWQiOiJiaXpfZ2FyX212eHA2ZGg1X2JlMDJmMzVlIiwiZGV2aWNlSWQiOiJmMDQwNzE0ZTMxMzdlOTI0MmY3NDMzY2NhNmI1NmQ3N2IyNDIwYTcwMDY1MjRkMmUwODUwMDJlYWIxMzgzZDk0IiwibGljZW5zZUlkIjoiOWQ0YTZkYjUtMjlhYS00ZjJlLWE0MDYtYTA5MDRlNGEyMjhkIiwic3RhdHVzIjoiQUNUSVZFIiwiaXNzdWVkQXQiOjE3OTM1Mjk1NTcxNzIsInBlcm1hbmVudCI6ZmFsc2UsImV4cGlyZXNBdCI6MTgyNTI4NjM5OTk5OSwib2ZmbGluZVVudGlsIjoxNzk0MTM0MzU3MTcyLCJjb21wYW55TmFtZSI6IlZlcnRleGlhIn0.Q4kwFnszvBPrjsmpDSsF2ktJwDmD1ynieb13AYhXw7tkbBkTX0ArtmyNheIEzrF9pK_0mqmMF4vUESwjOhHwCg",
-    "activatedAt": "2026-11-01T10:39:18.213Z",
-    "lastVerifiedAt": "2026-11-01T10:39:18.213Z",
-    "companyContact": {
-      "companyName": "Vertexia",
-      "phone": "+92 317 2981931",
-      "whatsapp": "+923172981931",
-      "email": "support@vertexiaagency.com",
-      "instructions": "Contact company support with your Registration ID to obtain or renew your license key."
-    }
+    "licenseType": "PERMANENT",
+    "expiresAt": null,
+    "lastVerifiedAt": "2026-11-29T12:40:45.803Z"
   }
 }

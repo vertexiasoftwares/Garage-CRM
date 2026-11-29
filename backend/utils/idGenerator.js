@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { tenantStorage } = require('./tenantModels');
 
 /**
  * Utility: Sequential ID Generator
@@ -11,7 +12,26 @@ const CounterSchema = new mongoose.Schema({
   seq: { type: Number, default: 0 },
 });
 
-const Counter = mongoose.models.Counter || mongoose.model('Counter', CounterSchema);
+const defaultCounter = mongoose.models.Counter || mongoose.model('Counter', CounterSchema);
+
+function getTenantScopedCounter() {
+  const store = tenantStorage.getStore();
+  if (store && store.tenantDb) {
+    return store.tenantDb.models.Counter || store.tenantDb.model('Counter', CounterSchema);
+  }
+  return defaultCounter;
+}
+
+function getTenantScopedModel(modelName) {
+  const store = tenantStorage.getStore();
+  if (store && store.models && store.models[modelName]) {
+    return store.models[modelName];
+  }
+  if (store && store.tenantDb && store.tenantDb.models[modelName]) {
+    return store.tenantDb.models[modelName];
+  }
+  return mongoose.models[modelName];
+}
 
 const modelMap = {
   customer: { model: 'Customer', field: 'customerId' },
@@ -26,10 +46,12 @@ const modelMap = {
 
 const generateId = async (name, prefix, padLength = 5) => {
   const mapping = modelMap[name];
+  const targetModel = mapping ? getTenantScopedModel(mapping.model) : null;
+  const CounterModel = getTenantScopedCounter();
 
   let maxSeq = 0;
-  if (mapping && mongoose.models[mapping.model]) {
-    const records = await mongoose.models[mapping.model].find({}, mapping.field).lean();
+  if (targetModel) {
+    const records = await targetModel.find({}, mapping.field).lean();
     for (const rec of records) {
       const val = rec[mapping.field];
       if (typeof val === 'string') {
@@ -42,28 +64,28 @@ const generateId = async (name, prefix, padLength = 5) => {
     }
   }
 
-  const counter = await Counter.findById(name);
+  const counter = await CounterModel.findById(name);
   if (counter && counter.seq > maxSeq) {
     maxSeq = counter.seq;
   }
 
   // Ensure counter in database is at least the highest existing sequence
-  await Counter.findByIdAndUpdate(
+  await CounterModel.findByIdAndUpdate(
     name,
     { $set: { seq: maxSeq } },
     { upsert: true }
   );
 
   while (true) {
-    const updated = await Counter.findByIdAndUpdate(
+    const updated = await CounterModel.findByIdAndUpdate(
       name,
       { $inc: { seq: 1 } },
       { returnDocument: 'after', upsert: true }
     );
     const candidateId = `${prefix}-${String(updated.seq).padStart(padLength, '0')}`;
 
-    if (mapping && mongoose.models[mapping.model]) {
-      const exists = await mongoose.models[mapping.model].findOne({ [mapping.field]: candidateId });
+    if (targetModel) {
+      const exists = await targetModel.findOne({ [mapping.field]: candidateId });
       if (!exists) return candidateId;
     } else {
       return candidateId;

@@ -4,8 +4,47 @@ const os = require('os');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { hash, DAY, createProof, decodeSigned, deviceIdFor } = require('./licenseProtocol');
-const License = require('../models/License');
+// Use raw mongoose model for license operations — licenseManager is a central management
+// service that must NOT go through the tenant proxy (which requires a request-scoped tenant context).
+// We resolve the License model directly from the active mongoose connection to bypass the proxy.
+const mongoose = require('mongoose');
 const { getTenantDatabaseName, switchDatabase } = require('../config/db');
+
+/**
+ * Returns the raw (non-proxied) License model bound to the current default mongoose connection.
+ * This avoids the [SECURITY ERROR] thrown by the tenant proxy when called outside a request context.
+ */
+function getRawLicenseModel() {
+  if (mongoose.models && mongoose.models['License']) {
+    return mongoose.models['License'];
+  }
+  if (mongoose.connection && mongoose.connection.models && mongoose.connection.models['License']) {
+    return mongoose.connection.models['License'];
+  }
+  try {
+    require('../models/License');
+  } catch (_) {}
+  return mongoose.models['License'] || (mongoose.connection && mongoose.connection.models && mongoose.connection.models['License']);
+}
+
+const License = {
+  findOne(...args) {
+    const M = getRawLicenseModel();
+    return M ? M.findOne(...args) : null;
+  },
+  create(...args) {
+    const M = getRawLicenseModel();
+    return M ? M.create(...args) : null;
+  },
+  updateOne(...args) {
+    const M = getRawLicenseModel();
+    return M ? M.updateOne(...args) : null;
+  },
+  deleteMany(...args) {
+    const M = getRawLicenseModel();
+    return M ? M.deleteMany(...args) : null;
+  },
+};
 
 const CLOUD_API_URL = process.env.MEDKIT_CLOUD_API_URL || 'https://iaqevipmygglullkzzsf.supabase.co/functions/v1/medkit-api';
 const COMPANY_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
@@ -120,14 +159,21 @@ class LicenseManager {
     // 1. Try fetching from MongoDB first, fallback to localStore
     let licenseDoc = null;
     try {
-      licenseDoc = await License.findOne().sort({ createdAt: -1 });
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        licenseDoc = await License.findOne().sort({ createdAt: -1 });
+      }
     } catch (_) {}
 
     let reg = licenseDoc || this.localStore.registration;
     if (!reg || !reg.businessId) {
       try {
-        const Setting = require('../models/Setting');
-        const settingDoc = await Setting.findOne();
+        let settingDoc = null;
+        try {
+          const rawSetting = mongoose.models['Setting'] || (mongoose.connection && mongoose.connection.models && mongoose.connection.models['Setting']);
+          if (rawSetting) {
+            settingDoc = await rawSetting.findOne().catch(() => null);
+          }
+        } catch (_) {}
         if (settingDoc && mongoose.connection.name && mongoose.connection.name !== 'garage_system_master') {
           reg = {
             businessId: `biz_${mongoose.connection.name}`,

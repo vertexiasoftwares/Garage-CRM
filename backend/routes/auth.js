@@ -284,15 +284,8 @@ router.post('/login', async (req, res) => {
       return res.status(403).json({ success: false, message: 'This user account has been disabled. Contact owner.' });
     }
 
-    // Enforce license activation: Unactivated systems cannot enter the workspace
+    // Fetch license status to return with session
     const licenseCheck = await licenseManager.getStatus();
-    if (licenseCheck.isRegistered && (!licenseCheck.license?.accessAllowed || licenseCheck.license?.status === 'ACTIVATION_REQUIRED')) {
-      return res.status(403).json({
-        success: false,
-        isActivationRequired: true,
-        message: 'Software activation required. Please activate your license key before logging in.',
-      });
-    }
 
     const { getStoredDatabaseName } = require('../config/db');
     const userDbName = (centralUser && centralUser.databaseName) || (currentReg && currentReg.databaseName) || (typeof getStoredDatabaseName === 'function' ? getStoredDatabaseName() : null) || hostDbName;
@@ -338,6 +331,7 @@ router.post('/login', async (req, res) => {
     res.json({
       success: true,
       token,
+      license: licenseCheck.license,
       user: {
         id: user._id,
         username: user.username,

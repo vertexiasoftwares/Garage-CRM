@@ -5454,10 +5454,18 @@ select option:hover {
 }
 
 /* ==========================================================================
-   All CRM Tabs Main Titles - LunaObscura Automotive Typography
+   All CRM Tabs Main Titles - Automotive Typography
    ========================================================================== */
 .topbar-suite-title,
-.brand-title,
+.brand-title {
+  font-family: 'LunaObscura', 'HS_LunaObscura', 'Syncopate', 'Michroma', 'Rajdhani', sans-serif !important;
+  letter-spacing: -0.01em !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  line-height: 1.2 !important;
+}
+
+/* Primary tab main headings - Bold and prominent */
 .dashboard-header-title h2,
 .pos-heading h1,
 .intake-heading h1,
@@ -5471,29 +5479,14 @@ select option:hover {
 .users-page-title h1,
 .settings-page header h1,
 .settings-page h1 {
-  font-family: 'LunaObscura', 'HS_LunaObscura', 'Syncopate', 'Michroma', sans-serif !important;
-  letter-spacing: -0.02em !important;
-  font-weight: 400 !important;
-  text-transform: uppercase !important;
-  line-height: 1.2 !important;
-}
-
-/* Sizing refinement for primary tab headers */
-.pos-heading h1,
-.intake-heading h1,
-.quote-page-title h1,
-.invoice-page-title h1,
-.vehicle-page-title h1,
-.customer-page-title h1,
-.parts-page-title h1,
-.mechanics-page-title h1,
-.reports-title h1,
-.users-page-title h1,
-.dashboard-header-title h2,
-.settings-page header h1 {
-  font-size: 21px !important;
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 26px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em !important;
+  text-transform: none !important;
   color: #0f172a !important;
-  margin: 0 !important;
+  line-height: 1.2 !important;
+  margin: 0 0 2px 0 !important;
 }
 
 /* Brand sizing */

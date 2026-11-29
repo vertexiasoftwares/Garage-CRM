@@ -121,7 +121,7 @@ const server = http.createServer((req, res) => {
   if (parsedUrl.pathname === '/config.js') {
     const configScript = `// Auto-generated Garage CRM Suite Runtime Config
 window.__GARAGE_CONFIG__ = {
-  apiUrl: ${JSON.stringify(appConfig.apiUrl || 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api')},
+  apiUrl: "/api",
   lanIp: ${JSON.stringify(detectedLanIp)},
   port: ${frontendPort},
   loadedAt: ${JSON.stringify(new Date().toISOString())}
@@ -146,8 +146,11 @@ console.log("[GARAGE CONFIG] Runtime config active:", window.__GARAGE_CONFIG__);
       backendRes.pipe(res);
     });
     proxyReq.on('error', () => {
-      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Local backend unavailable');
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        success: false,
+        message: 'Local backend service is unreachable or still starting on port 5000. Please ensure MongoDB is connected.',
+      }));
     });
     req.pipe(proxyReq);
     return;

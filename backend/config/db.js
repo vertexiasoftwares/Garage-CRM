@@ -57,9 +57,7 @@ const connectDB = async (overrideDbName) => {
     return cachedConn;
   } catch (error) {
     console.error(`❌ MongoDB connection error [db: ${targetDb}]: ${error.message}`);
-    if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
-      process.exit(1);
-    }
+    // Do not crash the entire process on transient DB connection failure; allow server to stay running
     throw error;
   }
 };

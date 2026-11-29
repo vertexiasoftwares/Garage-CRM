@@ -81,7 +81,9 @@ export default function LoginPage({
 
   const handleReset = async () => {
     if (window.confirm('Do you want to reset and start a fresh workshop registration?')) {
-      await licenseService.reset();
+      try {
+        await licenseService.reset();
+      } catch (_) {}
       if (onResetToRegister) {
         onResetToRegister();
       } else {
