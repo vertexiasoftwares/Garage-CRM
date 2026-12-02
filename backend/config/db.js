@@ -2,7 +2,11 @@ const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 
-const LOCAL_STORE_PATH = path.join(__dirname, '..', 'data', 'license-store.json');
+const os = require('os');
+const LOCAL_STORE_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'garage-crm-data', 'license-store.json')
+  : path.join(__dirname, '..', 'data', 'license-store.json');
+const BUNDLED_STORE_PATH = path.join(__dirname, '..', 'data', 'license-store.json');
 const DEFAULT_MASTER_DB = 'garage_system_master';
 
 function getTenantDatabaseName(businessName, businessId) {
@@ -23,14 +27,16 @@ function getTenantDatabaseName(businessName, businessId) {
 }
 
 function getStoredDatabaseName() {
-  try {
-    if (fs.existsSync(LOCAL_STORE_PATH)) {
-      const store = JSON.parse(fs.readFileSync(LOCAL_STORE_PATH, 'utf8'));
-      if (store.registration?.databaseName) {
-        return store.registration.databaseName;
+  for (const storePath of [LOCAL_STORE_PATH, BUNDLED_STORE_PATH]) {
+    try {
+      if (fs.existsSync(storePath)) {
+        const store = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+        if (store.registration?.databaseName) {
+          return store.registration.databaseName;
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
   return null;
 }
 

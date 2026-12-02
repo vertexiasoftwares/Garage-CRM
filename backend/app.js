@@ -9,6 +9,7 @@ const morgan = require('morgan');
 
 const errorHandler = require('./middleware/errorHandler');
 const { requireAuth } = require('./middleware/authMiddleware');
+const { corsOptions } = require('./utils/corsConfig');
 
 // Route imports
 const customerRoutes = require('./routes/customers');
@@ -28,13 +29,9 @@ const licenseManager = require('./services/licenseManager');
 const app = express();
 
 // ─── Security & Utilities ────────────────────────────────────────────────────
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({
-  origin: true,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+app.use(cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
+app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(morgan('dev'));

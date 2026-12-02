@@ -1,5 +1,6 @@
 # Only exclude Electron, installer artifacts, and local binaries from Vercel
 desktop-release/
+browser-release/
 dist-installer/
 release-build/
 installer/
@@ -10,6 +11,5 @@ launcher/
 app-config.json
 *.pid
 *.log
-backend/data/*.json
 tests/
 

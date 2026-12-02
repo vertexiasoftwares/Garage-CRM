@@ -52,13 +52,19 @@ MCowBQYDK2VwAyEAko1NXv+rCcEV5i+tiDXiB/wm8HI3hS6nkgGNe5aiLdQ=
 -----END PUBLIC KEY-----
 `;
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const BUNDLED_DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.VERCEL ? path.join(os.tmpdir(), 'garage-crm-data') : BUNDLED_DATA_DIR;
 const LOCAL_STORE_PATH = path.join(DATA_DIR, 'license-store.json');
+const BUNDLED_STORE_PATH = path.join(BUNDLED_DATA_DIR, 'license-store.json');
 const IDENTITY_PATH = path.join(DATA_DIR, 'device-identity.json');
 
 function ensureDir(dir) {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  } catch (err) {
+    console.warn(`[LICENSE] Could not ensure directory ${dir}:`, err.message);
   }
 }
 
@@ -107,7 +113,10 @@ class LicenseManager {
     this.machineId = getMachineFingerprint();
     this.identity = this.loadOrGenerateIdentity();
     this.deviceId = deviceIdFor(this.identity.publicKey, this.machineId);
-    this.localStore = readJsonFile(LOCAL_STORE_PATH) || {};
+    this.localStore =
+      readJsonFile(LOCAL_STORE_PATH) ||
+      (BUNDLED_STORE_PATH !== LOCAL_STORE_PATH ? readJsonFile(BUNDLED_STORE_PATH) : null) ||
+      {};
   }
 
   loadOrGenerateIdentity() {
@@ -155,7 +164,10 @@ class LicenseManager {
   }
 
   async getStatus() {
-    this.localStore = readJsonFile(LOCAL_STORE_PATH) || {};
+    this.localStore =
+      readJsonFile(LOCAL_STORE_PATH) ||
+      (BUNDLED_STORE_PATH !== LOCAL_STORE_PATH ? readJsonFile(BUNDLED_STORE_PATH) : null) ||
+      {};
     // 1. Try fetching from MongoDB first, fallback to localStore
     let licenseDoc = null;
     try {
@@ -236,7 +248,9 @@ class LicenseManager {
         status: effectiveStatus,
         accessAllowed,
         license_type: reg.licenseType || 'PERMANENT',
-        expires_at: reg.expiresAt ? new Date(reg.expiresAt).toISOString() : null,
+        expires_at: reg.expiresAt && !isNaN(new Date(reg.expiresAt).getTime())
+          ? new Date(reg.expiresAt).toISOString()
+          : null,
         key_hint: reg.licenseKey ? reg.licenseKey.slice(-8) : null,
         message:
           effectiveStatus === 'ACTIVE'
