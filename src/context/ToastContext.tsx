@@ -328,19 +328,19 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {createPortal(
         <div
           id="crm-toast-container"
-          className="fixed z-[2147483647] flex flex-col gap-2 pointer-events-none"
+          className="fixed z-[2147483647] flex flex-col gap-2 pointer-events-none no-print"
           style={{
             position: 'fixed',
             bottom: '24px',
-            left: '20px',
-            right: 'auto',
+            left: 'auto',
+            right: '24px',
             top: 'auto',
             zIndex: 2147483647,
             pointerEvents: 'none',
             display: 'flex',
             flexDirection: 'column',
             gap: '8px',
-            alignItems: 'flex-start',
+            alignItems: 'flex-end',
             maxWidth: 'min(360px, calc(100vw - 40px))',
           }}
         >

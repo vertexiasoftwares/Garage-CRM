@@ -55,6 +55,7 @@ import { authService, type AuthUser } from './services/authService';
 import { workOrdersApi, quotationsApi, customersApi, vehiclesApi, partsApi, mechanicsApi, invoicesApi, settingsApi } from './lib/api';
 import { getNextInvoiceId, commitInvoiceId } from './lib/sequence';
 import { DateRangeFilter, type DateFilterValue, matchesDateFilter } from './components/DateRangeFilter';
+import { DotmCircular12 } from '@/components/ui/dotm-circular-12';
 
 const nav: [string, LucideIcon][] = [['Dashboard', Home], ['POS Billing', ShoppingCart], ['New Intake', Plus], ['Work Orders', Wrench], ['Quotations', FileText], ['Invoices', FileText], ['Vehicles', CarFront], ['Customers', Users], ['Parts Inventory', Box], ['Mechanics', Users], ['Reports', ChartColumn], ['Settings', Settings]];
 const money = (value: number) => `QAR ${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
@@ -322,7 +323,11 @@ function App() {
               if (!parsed.quotationFooterNotes) {
                 parsed.quotationFooterNotes = defaultSettings.quotationFooterNotes || 'This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization.';
               }
-              if (!parsed.logoUrl || parsed.logoUrl.includes('original') || parsed.logoUrl.includes('light') || parsed.logoUrl.includes('workspace')) {
+              if (
+                !parsed.logoUrl ||
+                (!parsed.logoUrl.startsWith('data:') &&
+                  (parsed.logoUrl.includes('original') || parsed.logoUrl.includes('light') || parsed.logoUrl.includes('workspace')))
+              ) {
                 parsed.logoUrl = 'Garage-crm-logo.png';
               }
               localStorage.setItem('garage_crm_settings_v1', JSON.stringify(parsed));
@@ -341,7 +346,11 @@ function App() {
                 if (!cloudSettings.quotationFooterNotes) {
                   cloudSettings.quotationFooterNotes = defaultSettings.quotationFooterNotes;
                 }
-                if (!cloudSettings.logoUrl || cloudSettings.logoUrl.includes('original') || cloudSettings.logoUrl.includes('light') || cloudSettings.logoUrl.includes('workspace')) {
+                if (
+                  !cloudSettings.logoUrl ||
+                  (!cloudSettings.logoUrl.startsWith('data:') &&
+                    (cloudSettings.logoUrl.includes('original') || cloudSettings.logoUrl.includes('light') || cloudSettings.logoUrl.includes('workspace')))
+                ) {
                   cloudSettings.logoUrl = 'Garage-crm-logo.png';
                 }
                 try {
@@ -1029,10 +1038,10 @@ function App() {
   return (
     <div className="desktop-root-shell min-h-screen h-screen w-full flex flex-col overflow-hidden bg-[#16212f]">
       {systemState.loading ? (
-        <div className="flex-1 min-h-0 flex items-center justify-center bg-white font-sans">
-          <div className="flex flex-col items-center gap-3.5">
-            <div className="w-10 h-10 border-3 border-orange-200 border-t-[#f95932] rounded-full animate-spin" />
-            <p className="text-slate-500 text-xs tracking-wider uppercase font-semibold">
+        <div className="flex-1 min-h-0 flex items-center justify-center bg-black font-sans">
+          <div className="flex flex-col items-center gap-5">
+            <DotmCircular12 size={72} dotSize={9} className="text-[#f95932]" />
+            <p className="text-white text-xs tracking-wider uppercase font-semibold">
               Loading Workshop System...
             </p>
           </div>

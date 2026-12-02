@@ -547,7 +547,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm 8mm 8mm 8mm !important;
+    margin: 5mm 5mm 5mm 5mm !important;
   }
 
   /* Reset Viewport & Frame to Full Page Width with Clean White Paper */
@@ -604,6 +604,7 @@
 
   /* HIDE ALL APP CHROME, BUTTONS, NAVIGATION BARS, TABS & MODAL CONTROLS */
   .no-print,
+  #crm-toast-container,
   .mobile-no-print,
   .mobile-header,
   .mobile-back-btn,

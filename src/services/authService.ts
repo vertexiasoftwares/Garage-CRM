@@ -275,25 +275,62 @@ export const authService = {
   async verifyPassword(password: string): Promise<boolean> {
     const user = this.getCurrentUser();
     if (!user || !user.username) return false;
+    const token = this.getToken();
+
     try {
-      const res = await fetch(`${API_BASE}/auth/verify-password`, {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetchWithRetry(`${API_BASE}/auth/verify-password`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ username: user.username, password }),
+      }, 2, 400);
+
+      let data: any = null;
+      try {
+        data = await res.json();
+      } catch (_) {}
+
+      if (res.ok && data?.verified === true) {
+        return true;
+      }
+
+      // Only treat 401 as an explicit wrong password when verify-password evaluated the password
+      if (res.status === 401 && data?.verified === false) {
+        return false;
+      }
+    } catch (_) {
+      // Fall through to login-based verification
+    }
+
+    // Fallback (and token refresh) when verify-password lacked a valid Bearer token
+    try {
+      const endpoint = this.isRemoteSession() ? `${API_BASE}/auth/remote-login` : `${API_BASE}/auth/login`;
+      const res = await fetchWithRetry(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: user.username, password }),
-      });
-      const data = await res.json();
-      return res.ok && data.verified === true;
-    } catch (_) {
+      }, 2, 500);
+
+      let data: any = null;
       try {
-        const res = await fetch(`${API_BASE}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: user.username, password }),
-        });
-        return res.ok;
-      } catch (_) {
-        return false;
+        data = await res.json();
+      } catch (_) {}
+
+      if (res.ok && data?.token) {
+        if (this.isRemoteSession()) {
+          sessionStorage.setItem(REMOTE_TOKEN_KEY, data.token);
+        } else {
+          localStorage.setItem(TOKEN_KEY, data.token);
+        }
+        return true;
       }
+      return res.ok;
+    } catch (_) {
+      return false;
     }
   },
 

@@ -12,9 +12,9 @@ import {
   EyeOff,
   Wrench,
   ArrowRight,
-  CarFront,
 } from 'lucide-react';
 import { licenseService, type BusinessRegistration } from '../services/licenseService';
+import AuthSupportLinks from './AuthSupportLinks';
 
 interface RegistrationPageProps {
   onRegistered: (registration: BusinessRegistration) => void;
@@ -132,147 +132,131 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 h-full min-h-0 w-full bg-white font-sans text-slate-900 overflow-hidden">
       
-      {/* Left Column - Dark Slate / Workshop Branding Area (50% on lg+, hidden on mobile) */}
-      <div className="relative hidden lg:flex flex-col items-center justify-center overflow-hidden bg-[#0c1626] p-8 lg:p-12 text-white select-none h-full min-h-0">
-        {/* Subtle Ambient Background Circles */}
-        <div className="absolute inset-0 opacity-10 pointer-events-none">
-          <div className="absolute -left-16 -top-16 h-72 w-72 rounded-full border border-orange-400/40" />
-          <div className="absolute -bottom-28 -right-20 h-96 w-96 rounded-full border border-orange-300/30" />
-          <div className="absolute right-16 top-24 text-orange-300/20"><CarFront size={86} /></div>
-          <div className="absolute bottom-20 left-16 text-orange-300/20"><Wrench size={100} /></div>
+      {/* Left Column - Full-Bleed Car Hero with CRM Orange Duotone Overlay */}
+      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#1a0a05] p-10 text-white select-none h-full min-h-0">
+        <img
+          src={`${import.meta.env.BASE_URL}auth-car-register.jpg`}
+          alt="Automotive Workshop Bay"
+          className="absolute inset-0 h-full w-full object-cover object-center scale-[1.02]"
+        />
+        {/* Brand Orange + Dark Slate Duotone Tint matching CRM Theme */}
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(194, 65, 12, 0.56) 0%, rgba(154, 52, 18, 0.70) 48%, rgba(12, 22, 38, 0.92) 100%)',
+            mixBlendMode: 'multiply',
+          }}
+        />
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(249, 89, 50, 0.22) 0%, rgba(12, 22, 38, 0.28) 55%, rgba(12, 22, 38, 0.90) 100%)',
+          }}
+        />
+
+        {/* Top Brand Mark */}
+        <div className="relative z-10 flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-lg overflow-hidden shadow-md border border-white/25"
+            style={{ background: 'linear-gradient(135deg, #ff631c 0%, #ea580c 100%)' }}
+          >
+            <Wrench size={19} className="text-white" />
+          </div>
+          <div>
+            <h1 className="crm-heading-font text-sm font-bold tracking-wide text-white leading-tight">
+              Vertexia Garage CRM
+            </h1>
+            <p className="text-[11px] text-orange-100/80 font-medium">
+              Workshop Setup &amp; Onboarding
+            </p>
+          </div>
         </div>
 
-        <div className="relative z-10 flex max-w-lg flex-col items-center text-center">
-          
-          {/* Brand Header */}
-          <div className="mb-8 flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white overflow-hidden shadow-sm p-2">
-              <Wrench size={24} className="text-[#f95932]" />
-            </div>
-            <div className="text-left">
-              <h1 className="text-xl font-bold tracking-tight text-white leading-tight">Vertexia Garage CRM</h1>
-              <p className="text-xs text-slate-400">Workshop Setup &amp; Onboarding</p>
-            </div>
+        {/* Center-Bottom Hero Summary, Support Links & Sign In CTA */}
+        <div className="relative z-10 flex flex-col items-center text-center pb-4">
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-white/90 font-medium">
+            <span className="px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/20">
+              Multi-Bay Ready
+            </span>
+            <span className="px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/20">
+              POS Billing
+            </span>
+            <span className="px-3 py-1 rounded-full bg-white/10 backdrop-blur-sm border border-white/20">
+              Inspection Quotes
+            </span>
+            <span className="px-3 py-1 rounded-full bg-emerald-500/20 backdrop-blur-sm border border-emerald-300/35 text-emerald-200">
+              Atlas Cloud Ready
+            </span>
           </div>
 
-          {/* Stepper Progress Indicator */}
-          <div className="w-full max-w-sm mb-8 bg-[#14233c] border border-orange-400/20 rounded-2xl p-5 text-left shadow-xl">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#f95932] mb-3">Setup Progress</p>
-            <div className="space-y-3.5">
-              <div className="flex items-center gap-3">
-                <span className="w-6 h-6 rounded-full bg-[#f95932] text-white flex items-center justify-center text-xs font-bold shadow-md shadow-orange-500/30">
-                  1
-                </span>
-                <div>
-                  <strong className="text-xs font-semibold text-white block">Register Workshop</strong>
-                  <span className="text-[11px] text-slate-400">Owner account &amp; garage details</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 opacity-60">
-                <span className="w-6 h-6 rounded-full bg-slate-700 text-slate-300 flex items-center justify-center text-xs font-bold">
-                  2
-                </span>
-                <div>
-                  <strong className="text-xs font-semibold text-slate-200 block">Activate License</strong>
-                  <span className="text-[11px] text-slate-400">Issue &amp; apply license key</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 opacity-60">
-                <span className="w-6 h-6 rounded-full bg-slate-700 text-slate-300 flex items-center justify-center text-xs font-bold">
-                  3
-                </span>
-                <div>
-                  <strong className="text-xs font-semibold text-slate-200 block">Sign In &amp; Launch</strong>
-                  <span className="text-[11px] text-slate-400">Access workshop workspace</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <p className="text-slate-300 text-sm max-w-sm leading-relaxed">
-            Configure your workshop profile to unlock full point-of-sale billing, repair job cards, and inventory tracking.
+          <p className="text-xs sm:text-sm text-orange-50/90 max-w-sm leading-relaxed mb-1">
+            Set up your workshop profile, master owner access, service billing &amp; parts inventory in one unified garage suite.
           </p>
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-400 font-medium">
-            <span className="px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/60">Multi-Bay Ready</span>
-            <span className="px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/60">POS Billing</span>
-            <span className="px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/60">Inspection Quotes</span>
-            <span className="px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 text-emerald-400">Atlas Cloud Ready</span>
-          </div>
+          <AuthSupportLinks />
+
+          {onGoToLogin && (
+            <div className="flex flex-col items-center gap-1 pt-1">
+              <span className="text-xs italic text-orange-100/85">
+                Already have a registered workshop?
+              </span>
+              <button
+                type="button"
+                onClick={onGoToLogin}
+                className="text-sm font-bold text-white underline underline-offset-4 hover:text-orange-200 transition cursor-pointer"
+              >
+                Sign In
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Right Column - Responsive Scrollable Form Panel (50% on lg+, 100% on mobile) */}
-      <div className="w-full h-full min-h-0 flex flex-col justify-start items-center overflow-y-auto p-4 sm:p-8 lg:p-10 bg-white">
-        <div className="w-full max-w-xl mx-auto py-6 sm:py-8">
-          
-          {/* Header */}
-          <div className="mb-8">
-            <div className="mb-4 flex items-center justify-between lg:hidden">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#f95932] border border-orange-200/60 font-bold">
-                  <Wrench size={20} />
-                </div>
-                <div>
-                  <strong className="text-base font-bold text-slate-900 block leading-tight">Garage CRM</strong>
-                  <span className="text-xs text-slate-500">Workshop Setup</span>
-                </div>
-              </div>
-              {onGoToLogin && (
-                <button
-                  type="button"
-                  onClick={onGoToLogin}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:border-[#f95932] hover:text-[#f95932] transition cursor-pointer"
-                >
-                  Sign In →
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#f95932]">
-                Step 1 of 3 · Initial System Setup
-              </p>
-              {onGoToLogin && (
-                <button
-                  type="button"
-                  onClick={onGoToLogin}
-                  className="hidden lg:inline-flex text-xs font-semibold text-slate-500 hover:text-[#f95932] transition cursor-pointer"
-                >
-                  Existing Workshop? Sign In →
-                </button>
-              )}
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
+      {/* Right Column - Crisp White Scrollable Form Panel */}
+      <div className="w-full h-full min-h-0 flex flex-col justify-start items-center overflow-y-auto p-5 sm:p-8 lg:p-10 bg-white">
+        <div className="w-full max-w-xl mx-auto py-4 sm:py-6">
+          {/* Top Centered POS / Garage CRM Logo Lockup */}
+          <div className="flex flex-col items-center text-center mb-6">
+            <img
+              src={`${import.meta.env.BASE_URL}Garage-crm-logo.png`}
+              alt="Vertexia Garage CRM"
+              className="mb-3 h-14 w-14 rounded-2xl object-cover shadow-md border border-orange-200/60"
+            />
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">
+              Step 1 of 3 · Workshop Setup
+            </p>
+            <h2 className="crm-heading-font text-2xl font-bold tracking-wide text-[#f95932] uppercase mt-1">
               Register Your Workshop
             </h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed">
+            <p className="mt-1 text-xs sm:text-sm text-slate-500 max-w-md">
               Enter your garage details and master owner credentials to generate your official registration ID.
             </p>
           </div>
 
           {/* Prominent Multi-PC / Existing Workshop Cloud Login Banner */}
           {onGoToLogin && (
-            <div className="mb-6 p-4 rounded-xl bg-gradient-to-r from-orange-50 to-amber-50 border-2 border-orange-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+            <div className="mb-6 p-3.5 rounded-lg bg-orange-50/70 border border-orange-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#f95932] text-white flex items-center justify-center flex-shrink-0 font-bold shadow-sm">
-                  <ShieldCheck size={22} />
+                <div className="w-9 h-9 rounded-lg bg-[#f95932] text-white flex items-center justify-center flex-shrink-0 font-bold shadow-xs">
+                  <ShieldCheck size={19} />
                 </div>
                 <div>
-                  <strong className="block text-sm font-bold text-slate-900">
-                    Want to Access Your CRM from Another PC or Laptop?
+                  <strong className="block text-xs sm:text-sm font-bold text-slate-900">
+                    Accessing CRM from Another PC or Laptop?
                   </strong>
                   <span className="text-xs text-slate-600 block mt-0.5">
-                    If your workshop is already registered, there is no need to register again. Simply sign in with your credentials on any computer.
+                    If your workshop is already registered, sign in with your existing credentials instead.
                   </span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onGoToLogin}
-                className="px-5 py-2.5 text-xs font-bold text-white bg-[#f95932] hover:bg-[#ea4e28] rounded-xl shadow-md transition whitespace-nowrap cursor-pointer flex-shrink-0 flex items-center gap-1.5"
+                className="px-4 py-2 text-xs font-bold text-white bg-[#f95932] hover:bg-[#ea4e28] rounded-md shadow-xs transition whitespace-nowrap cursor-pointer flex-shrink-0 flex items-center gap-1.5"
               >
-                <span>Log In to Existing CRM</span>
+                <span>Existing CRM Login</span>
                 <span>→</span>
               </button>
             </div>
@@ -296,13 +280,13 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                 </h3>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Garage / Business Name <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <Building className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <Building className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type="text"
                       name="businessName"
@@ -310,17 +294,17 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="e.g. Al-Noor Auto Care & Service Hub"
                       value={formData.businessName}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     City / Location <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type="text"
                       name="city"
@@ -328,17 +312,17 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="e.g. Doha, Qatar"
                       value={formData.city}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Phone / WhatsApp <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type="tel"
                       name="phone"
@@ -346,24 +330,24 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="e.g. +974 5511 2222"
                       value={formData.phone}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Official Email (Optional)
                   </label>
                   <div className="relative">
-                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type="email"
                       name="email"
                       placeholder="service@autocare.qa"
                       value={formData.email}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
@@ -379,13 +363,13 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                 </h3>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Owner Full Name <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type="text"
                       name="ownerName"
@@ -393,17 +377,17 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="e.g. Sheikh Ahmed"
                       value={formData.ownerName}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Owner Username <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type="text"
                       name="username"
@@ -411,17 +395,17 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="e.g. admin"
                       value={formData.username}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Master Password <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       name="password"
@@ -429,7 +413,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="••••••••"
                       value={formData.password}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-11 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-11 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                     <button
                       type="button"
@@ -442,11 +426,11 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
                     Confirm Password <span className="text-[#f95932]">*</span>
                   </label>
                   <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       name="confirmPassword"
@@ -454,7 +438,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       placeholder="••••••••"
                       value={formData.confirmPassword}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200/90 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-4 focus:ring-orange-500/10 outline-none transition"
+                      className="w-full pl-10 pr-4 py-3 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 outline-none transition"
                     />
                   </div>
                 </div>
@@ -463,42 +447,38 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
 
             {/* Section 3: Optional Migration ID */}
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Existing Registration ID (Optional - only for restoring an existing workshop)
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+                Existing Registration ID (Optional - Restore Workshop)
               </label>
               <input
                 name="existingRegistrationId"
                 value={formData.existingRegistrationId}
                 onChange={handleChange}
                 maxLength={100}
-                className="w-full px-4 py-2.5 bg-slate-50/60 border border-slate-200 rounded-xl text-sm text-slate-900 outline-none focus:bg-white focus:border-[#f95932]"
+                className="w-full px-4 py-2.5 bg-[#f4f5f7] border border-slate-200/70 rounded-md text-sm text-slate-900 outline-none focus:bg-white focus:border-[#f95932] focus:ring-2 focus:ring-orange-500/15 transition"
                 placeholder="Leave blank for a fresh workshop installation"
               />
             </div>
 
             {/* Submit Action */}
-            <div className="pt-2">
+            <div className="pt-1">
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-4 px-6 rounded-xl font-bold text-white bg-[#f95932] hover:bg-[#ea4e28] transition shadow-lg shadow-orange-500/20 flex items-center justify-center gap-2.5 text-sm sm:text-base disabled:opacity-60 cursor-pointer active:scale-[0.99]"
+                className="w-full py-3.5 px-6 rounded-md font-bold uppercase tracking-wider text-white bg-[#f95932] hover:bg-[#ea4e28] transition shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-60 cursor-pointer active:scale-[0.99]"
               >
                 {busy ? (
                   <span>Registering Workshop...</span>
                 ) : (
                   <>
-                    <ShieldCheck size={20} />
+                    <ShieldCheck size={18} />
                     <span>Register Workshop &amp; Proceed to Activation</span>
-                    <ArrowRight size={18} />
+                    <ArrowRight size={17} />
                   </>
                 )}
               </button>
-              <p className="text-xs text-slate-400 text-center mt-3">
-                Your workshop details will automatically appear in your company dashboard at{' '}
-                <span className="font-semibold text-slate-600">medkit-pos.web.app</span> for activation key issuance.
-              </p>
               {onGoToLogin && (
-                <div className="mt-4 pt-3 border-t border-slate-100 text-center">
+                <div className="mt-3 pt-3 border-t border-slate-100 text-center lg:hidden">
                   <p className="text-xs text-slate-500">
                     Already registered your workshop on another machine?{' '}
                     <button

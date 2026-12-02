@@ -359,6 +359,58 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
     setSaveSuccess(false);
   };
 
+  const compressLogoDataUrl = (rawDataUrl: string, fileType: string): Promise<string> => {
+    // Keep SVGs or already-compact images untouched
+    if (fileType === "image/svg+xml" || rawDataUrl.length <= 55000) {
+      return Promise.resolve(rawDataUrl);
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 280;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const pngOut = canvas.toDataURL("image/png");
+        if (pngOut.length <= 55000) {
+          resolve(pngOut);
+          return;
+        }
+        const webpOut = canvas.toDataURL("image/webp", 0.84);
+        if (webpOut.startsWith("data:image/webp") && webpOut.length <= 55000) {
+          resolve(webpOut);
+          return;
+        }
+        // Fill white background for JPEG fallback if transparent PNG/WebP was still too large
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        const jpegOut = canvas.toDataURL("image/jpeg", 0.82);
+        resolve(jpegOut.length < rawDataUrl.length ? jpegOut : rawDataUrl);
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    });
+  };
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -374,11 +426,12 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
     }
 
     const reader = new FileReader();
-    reader.onload = (loadEvt) => {
+    reader.onload = async (loadEvt) => {
       const dataUrl = loadEvt.target?.result as string;
       if (dataUrl) {
-        handleChange("logoUrl", dataUrl);
-        notify("Company logo updated from computer! Applied across entire CRM.");
+        const optimizedUrl = await compressLogoDataUrl(dataUrl, file.type);
+        handleChange("logoUrl", optimizedUrl);
+        notify("Logo preview updated! Click 'Save Changes' to save permanently.");
       }
     };
     reader.readAsDataURL(file);
@@ -387,8 +440,8 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
   };
 
   const handleResetLogo = () => {
-    handleChange("logoUrl", "Garage-crm-logo-light.png");
-    notify("Company logo reset to default.");
+    handleChange("logoUrl", "Garage-crm-logo.png");
+    notify("Company logo reset to default. Click 'Save Changes' to save permanently.");
   };
 
   // Security Verification Modal State (Settings require user password to save or reset)
@@ -451,7 +504,13 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
         try {
           await settingsApi.save(settings, services);
         } catch (cloudErr: any) {
-          console.warn("Could not sync settings to cloud:", cloudErr);
+          setIsSaving(false);
+          setSecurityError(
+            cloudErr?.message ||
+              'Failed to sync settings to cloud database. Please try a smaller logo image or check your connection.'
+          );
+          notify('Failed to save settings to cloud database.');
+          return;
         }
 
         setSaveSuccess(true);

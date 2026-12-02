@@ -83,17 +83,18 @@ router.post('/', requireRole(['owner', 'manager']), async (req, res) => {
     // Sync workshop name and logo to MongoDB Atlas Central Directory so other PCs/laptops get it
     try {
       const status = await licenseManager.getStatus();
-      if (status.registration?.businessId) {
-        await centralDirectory.updateWorkshopSettings(status.registration.businessId, {
-          businessName: updatedDoc.garageName || status.registration.businessName,
+      const targetBusinessId = req.user?.businessId || status.registration?.businessId;
+      if (targetBusinessId) {
+        await centralDirectory.updateWorkshopSettings(targetBusinessId, {
+          businessName: updatedDoc.garageName || status.registration?.businessName,
           logoUrl: updatedDoc.logoUrl || '',
-          ownerName: updatedDoc.ownerName || status.registration.ownerName,
-          phone: updatedDoc.phone || status.registration.phone,
-          city: updatedDoc.city || status.registration.city,
+          ownerName: updatedDoc.ownerName || status.registration?.ownerName,
+          phone: updatedDoc.phone || status.registration?.phone,
+          city: updatedDoc.city || status.registration?.city,
         });
 
         // Also update local store cache if businessName changed
-        if (updatedDoc.garageName && updatedDoc.garageName !== status.registration.businessName) {
+        if (updatedDoc.garageName && status.registration && updatedDoc.garageName !== status.registration.businessName) {
           licenseManager.persistLocalStore({
             registration: {
               ...status.registration,

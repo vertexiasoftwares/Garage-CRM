@@ -1193,12 +1193,12 @@ function WorkOrders(props: {
             </table>
 
             {/* Authorization Summary */}
-            <div className="tax-invoice-totals" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ fontSize: "11px", color: "#475569" }}>
-                <p style={{ margin: "0 0 3px", fontWeight: 600, color: "#0f172a" }}>Workshop Gate Exit Terms:</p>
+            <div className="tax-invoice-totals-wrap" style={{ justifyContent: "space-between", alignItems: "center", gap: "18px", padding: "10px 14px", background: "#fafafa", border: "1px solid #e2e8f0", borderRadius: "6px" }}>
+              <div style={{ fontSize: "10.5px", color: "#475569", flex: 1 }}>
+                <p style={{ margin: "0 0 3px", fontWeight: 700, color: "#0f172a" }}>Workshop Gate Exit Terms:</p>
                 <p style={{ margin: 0 }}>{docSettings?.gatePassDisclaimer || "This document confirms vehicle clearance to depart workshop premises. Handover is complete."}</p>
               </div>
-              <div className="totals-box" style={{ minWidth: "210px" }}>
+              <div className="totals-box" style={{ minWidth: "200px", flexShrink: 0 }}>
                 <div className="total-row grand" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "10px" }}>
                   <span>Exit Clearance</span>
                   <span style={{ color: "#078348", fontWeight: 700 }}>APPROVED</span>

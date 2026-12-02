@@ -1,7 +1,7 @@
 ; ==============================================================================
 ; VERTEXIA GARAGE CRM (BROWSER EDITION) - INNO SETUP INSTALLER SCRIPT
 ; ==============================================================================
-; Product:   Vertexia Garage CRM (Version 2.0 - Browser Edition)
+; Product:   Vertexia Garage CRM (Version 2.0.1 - Browser Edition)
 ; Company:   Vertexia
 ; Website:   https://vertexiasystem.tech
 ; Email:     support@vertexiasystem.tech
@@ -10,8 +10,8 @@
 
 #define MyAppName "Vertexia Garage CRM"
 #define MyAppPublisher "Vertexia"
-#define MyAppVersion "2.0.0"
-#define MyAppCustomerVersion "Version 2.0"
+#define MyAppVersion "2.0.1"
+#define MyAppCustomerVersion "Version 2.0.1"
 #define MyAppExeName "Vertexia Garage CRM.exe"
 #define MyAppURL "https://vertexiasystem.tech"
 #define MyPackageDir "browser-release"
@@ -28,7 +28,7 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 
-VersionInfoVersion=2.0.0.0
+VersionInfoVersion=2.0.1.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Browser Edition Installer
 VersionInfoProductName={#MyAppName}
@@ -43,7 +43,7 @@ MinVersion=10.0
 DisableProgramGroupPage=yes
 
 OutputDir=dist-installer
-OutputBaseFilename=Vertexia-Garage-CRM-Browser-2.0.0-Setup
+OutputBaseFilename=Vertexia-Garage-CRM-Browser-2.0.1-Setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

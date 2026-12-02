@@ -6,7 +6,8 @@ const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
 const releaseDir = path.join(rootDir, 'browser-release');
 const issPath = path.join(rootDir, 'GarageCRM_Browser_Setup.iss');
-const outInstaller = path.join(rootDir, 'dist-installer', 'Vertexia-Garage-CRM-Browser-2.0.0-Setup.exe');
+const pkg = require(path.join(rootDir, 'package.json'));
+const outInstaller = path.join(rootDir, 'dist-installer', `Vertexia-Garage-CRM-Browser-${pkg.version}-Setup.exe`);
 
 function runChecked(cmd, args, label) {
   console.log(`\n[BROWSER PACKAGE] ${label}...`);
