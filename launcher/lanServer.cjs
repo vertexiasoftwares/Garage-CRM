@@ -81,6 +81,7 @@ function getActiveLanIpv4() {
 
 // ─── 2. RUNTIME CONFIGURATION ─────────────────────────────────────────────────
 function loadAppConfig() {
+  const productionApiUrl = process.env.VITE_API_URL || 'https://garage-crm-dqk8.vercel.app/api';
   const searchPaths = [
     path.join(__dirname, '..', 'app-config.json'),
     path.join(process.cwd(), 'app-config.json'),
@@ -91,13 +92,20 @@ function loadAppConfig() {
     try {
       if (fs.existsSync(p)) {
         const data = JSON.parse(fs.readFileSync(p, 'utf8'));
-        if (data && typeof data === 'object') return data;
+        if (data && typeof data === 'object') {
+          // Electron uses relative "/api" with its built-in local proxy, whereas standalone
+          // browser launcher serves static dist directly and must use the production API URL.
+          if (!data.apiUrl || data.apiUrl.startsWith('/')) {
+            return { ...data, apiUrl: productionApiUrl };
+          }
+          return data;
+        }
       }
     } catch (_) {}
   }
 
   return {
-    apiUrl: process.env.VITE_API_URL || 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api',
+    apiUrl: productionApiUrl,
   };
 }
 
@@ -147,6 +155,9 @@ function checkExistingServer(port) {
 
 // ─── 5. OPEN BROWSER UTILITY ──────────────────────────────────────────────────
 function openDefaultBrowser(targetUrl) {
+  if (process.argv.includes('--no-open') || process.env.GARAGE_NO_AUTO_OPEN === '1') {
+    return;
+  }
   console.log(`[LAUNCHER] Opening default browser to: ${targetUrl}`);
   if (process.platform === 'win32') {
     exec(`start "" "${targetUrl}"`, (err) => {
@@ -218,7 +229,7 @@ function createLanServer(options = {}) {
     if (parsedUrl.pathname === '/config.js') {
       const configScript = `// Auto-generated Garage CRM Suite Runtime Config
 window.__GARAGE_CONFIG__ = {
-  apiUrl: ${JSON.stringify(config.apiUrl || 'https://garage-cajxq4jty-tahaawan222s-projects.vercel.app/api')},
+  apiUrl: ${JSON.stringify(config.apiUrl || 'https://garage-crm-dqk8.vercel.app/api')},
   lanIp: ${JSON.stringify(lanIp)},
   port: ${port},
   loadedAt: ${JSON.stringify(new Date().toISOString())}

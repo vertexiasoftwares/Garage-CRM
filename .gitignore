@@ -6,6 +6,7 @@ backend/node_modules/
 dist/
 dist-installer/
 desktop-release/
+browser-release/
 release-build/
 
 # Environment Variables & Secrets
