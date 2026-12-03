@@ -55,7 +55,7 @@ import { authService, type AuthUser } from './services/authService';
 import { workOrdersApi, quotationsApi, customersApi, vehiclesApi, partsApi, mechanicsApi, invoicesApi, settingsApi } from './lib/api';
 import { getNextInvoiceId, commitInvoiceId } from './lib/sequence';
 import { DateRangeFilter, type DateFilterValue, matchesDateFilter } from './components/DateRangeFilter';
-import { DotmCircular12 } from '@/components/ui/dotm-circular-12';
+import CarLoadingScreen from './components/CarLoadingScreen';
 
 const nav: [string, LucideIcon][] = [['Dashboard', Home], ['POS Billing', ShoppingCart], ['New Intake', Plus], ['Work Orders', Wrench], ['Quotations', FileText], ['Invoices', FileText], ['Vehicles', CarFront], ['Customers', Users], ['Parts Inventory', Box], ['Mechanics', Users], ['Reports', ChartColumn], ['Settings', Settings]];
 const money = (value: number) => `QAR ${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
@@ -1038,14 +1038,7 @@ function App() {
   return (
     <div className="desktop-root-shell min-h-screen h-screen w-full flex flex-col overflow-hidden bg-[#16212f]">
       {systemState.loading ? (
-        <div className="flex-1 min-h-0 flex items-center justify-center bg-black font-sans">
-          <div className="flex flex-col items-center gap-5">
-            <DotmCircular12 size={72} dotSize={9} className="text-[#f95932]" />
-            <p className="text-white text-xs tracking-wider uppercase font-semibold">
-              Loading Workshop System...
-            </p>
-          </div>
-        </div>
+        <CarLoadingScreen />
       ) : systemState.showRegisterPage ? (
         <div
           className="flex-1 min-h-0 w-full overflow-hidden flex flex-col bg-white"
