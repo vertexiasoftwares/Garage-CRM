@@ -116,10 +116,10 @@ function App() {
     }
   };
 
+  const isDesktop = typeof window !== 'undefined' && !!(window as any).desktopApp;
+
   useEffect(() => {
     let isMounted = true;
-
-    const isDesktop = typeof window !== 'undefined' && !!(window as any).desktopApp;
 
     const applyZoom = (target: number) => {
       if (typeof target !== 'number' || isNaN(target) || target < 0.5 || target > 2.5) {
@@ -312,7 +312,7 @@ function App() {
             }));
             return;
           }
-          if (res.registration?.businessName) {
+          if ((isDesktop || savedUser) && res.registration?.businessName) {
             try {
               const rawSettings = localStorage.getItem('garage_crm_settings_v1');
               const parsed = rawSettings ? JSON.parse(rawSettings) : { ...defaultSettings };
@@ -351,36 +351,38 @@ function App() {
           }
 
           // Authoritative Cloud Settings Sync: Retrieve latest garage settings & logo from MongoDB Atlas
-          settingsApi.get()
-            .then((cloudRes) => {
-              if (isMounted && cloudRes && cloudRes.success && cloudRes.settings) {
-                const cloudSettings = {
-                  ...defaultSettings,
-                  ...cloudRes.settings,
-                };
-                if (!cloudSettings.quotationFooterNotes) {
-                  cloudSettings.quotationFooterNotes = defaultSettings.quotationFooterNotes;
-                }
-                if (
-                  !cloudSettings.logoUrl ||
-                  (!cloudSettings.logoUrl.startsWith('data:') &&
-                    (cloudSettings.logoUrl.includes('original') || cloudSettings.logoUrl.includes('light') || cloudSettings.logoUrl.includes('workspace')))
-                ) {
-                  cloudSettings.logoUrl = 'Garage-crm-logo.png';
-                }
-                try {
-                  localStorage.setItem('garage_crm_settings_v1', JSON.stringify(cloudSettings));
-                  if (Array.isArray(cloudRes.services) && cloudRes.services.length > 0) {
-                    localStorage.setItem('garage_crm_services_catalog_v1', JSON.stringify(cloudRes.services));
+          if (isDesktop || savedUser) {
+            settingsApi.get()
+              .then((cloudRes) => {
+                if (isMounted && cloudRes && cloudRes.success && cloudRes.settings) {
+                  const cloudSettings = {
+                    ...defaultSettings,
+                    ...cloudRes.settings,
+                  };
+                  if (!cloudSettings.quotationFooterNotes) {
+                    cloudSettings.quotationFooterNotes = defaultSettings.quotationFooterNotes;
                   }
-                } catch (_) {}
-                setAppSettings(cloudSettings);
-                window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: cloudSettings }));
-              }
-            })
-            .catch((cloudErr) => {
-              console.warn('Startup cloud settings sync notice:', cloudErr.message);
-            });
+                  if (
+                    !cloudSettings.logoUrl ||
+                    (!cloudSettings.logoUrl.startsWith('data:') &&
+                      (cloudSettings.logoUrl.includes('original') || cloudSettings.logoUrl.includes('light') || cloudSettings.logoUrl.includes('workspace')))
+                  ) {
+                    cloudSettings.logoUrl = 'Garage-crm-logo.png';
+                  }
+                  try {
+                    localStorage.setItem('garage_crm_settings_v1', JSON.stringify(cloudSettings));
+                    if (Array.isArray(cloudRes.services) && cloudRes.services.length > 0) {
+                      localStorage.setItem('garage_crm_services_catalog_v1', JSON.stringify(cloudRes.services));
+                    }
+                  } catch (_) {}
+                  setAppSettings(cloudSettings);
+                  window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: cloudSettings }));
+                }
+              })
+              .catch((cloudErr) => {
+                console.warn('Startup cloud settings sync notice:', cloudErr.message);
+              });
+          }
           setSystemState(prev => ({
             ...prev,
             loading: false,
@@ -452,13 +454,16 @@ function App() {
   const handleLogout = async () => {
     await authService.logout();
     setSystemState(prev => ({ ...prev, currentUser: null }));
+    setAppSettings(defaultSettings);
     showToast('Signed out successfully.', 'info');
-    try {
-      const hostRaw = localStorage.getItem('garage_crm_settings_v1');
-      if (hostRaw) {
-        setAppSettings(JSON.parse(hostRaw));
-      }
-    } catch (_) {}
+    if (isDesktop) {
+      try {
+        const hostRaw = localStorage.getItem('garage_crm_settings_v1');
+        if (hostRaw) {
+          setAppSettings(JSON.parse(hostRaw));
+        }
+      } catch (_) {}
+    }
   };
 
   const isLicenseLocked = Boolean(
@@ -1137,11 +1142,13 @@ function App() {
           style={{ flex: '1 1 auto', minHeight: 0 }}
         >
           <LoginPage
-            garageName={appSettings.garageName || systemState.registration?.businessName}
+            garageName={isDesktop ? (appSettings.garageName || systemState.registration?.businessName) : 'Vertexia Garage CRM'}
             garageLogo={
-              appSettings.logoUrl?.startsWith('data:')
-                ? appSettings.logoUrl
-                : `${import.meta.env.BASE_URL}${appSettings.logoUrl || 'Garage-crm-logo.png'}`
+              isDesktop
+                ? (appSettings.logoUrl?.startsWith('data:')
+                    ? appSettings.logoUrl
+                    : `${import.meta.env.BASE_URL}${appSettings.logoUrl || 'Garage-crm-logo.png'}`)
+                : `${import.meta.env.BASE_URL}Garage-crm-logo.png`
             }
             onLogin={(user) => {
               if (user.isRemoteSession) {
