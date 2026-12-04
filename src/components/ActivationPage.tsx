@@ -235,7 +235,7 @@ export default function ActivationPage({
                 onClick={onGoToLogin}
                 className="mt-2 text-xs font-bold text-[#f95932] hover:underline cursor-pointer"
               >
-                Sign in with existing account →
+                Sign in to Garage CRM →
               </button>
             )}
           </div>

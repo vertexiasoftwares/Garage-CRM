@@ -275,16 +275,31 @@ function App() {
             let remoteLic = null;
             let remoteReg = null;
             try {
-              const rawSet = sessionStorage.getItem('garage_crm_remote_settings_v1');
+              const rawSet = sessionStorage.getItem('garage_crm_remote_settings_v1') || localStorage.getItem('garage_crm_remote_settings_v1');
               if (rawSet) remoteSettings = JSON.parse(rawSet);
-              const rawLic = sessionStorage.getItem('garage_crm_remote_license_v1');
+              const rawLic = sessionStorage.getItem('garage_crm_remote_license_v1') || localStorage.getItem('garage_crm_remote_license_v1');
               if (rawLic) remoteLic = JSON.parse(rawLic);
-              const rawReg = sessionStorage.getItem('garage_crm_remote_registration_v1');
+              const rawReg = sessionStorage.getItem('garage_crm_remote_registration_v1') || localStorage.getItem('garage_crm_remote_registration_v1');
               if (rawReg) remoteReg = JSON.parse(rawReg);
             } catch (_) {}
             if (remoteSettings) {
               setAppSettings(remoteSettings);
             }
+            settingsApi.get()
+              .then((cloudRes) => {
+                if (isMounted && cloudRes && cloudRes.success && cloudRes.settings) {
+                  const cloudSettings = { ...defaultSettings, ...cloudRes.settings };
+                  try {
+                    sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(cloudSettings));
+                    if (localStorage.getItem('garage_crm_remote_settings_v1')) {
+                      localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(cloudSettings));
+                    }
+                  } catch (_) {}
+                  setAppSettings(cloudSettings);
+                  window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: cloudSettings }));
+                }
+              })
+              .catch(() => {});
             setSystemState(prev => ({
               ...prev,
               loading: false,
@@ -1135,11 +1150,11 @@ function App() {
                 let remoteLicense = null;
                 let remoteReg = null;
                 try {
-                  const remoteRaw = sessionStorage.getItem('garage_crm_remote_settings_v1');
+                  const remoteRaw = sessionStorage.getItem('garage_crm_remote_settings_v1') || localStorage.getItem('garage_crm_remote_settings_v1');
                   if (remoteRaw) remoteSettings = JSON.parse(remoteRaw);
-                  const licRaw = sessionStorage.getItem('garage_crm_remote_license_v1');
+                  const licRaw = sessionStorage.getItem('garage_crm_remote_license_v1') || localStorage.getItem('garage_crm_remote_license_v1');
                   if (licRaw) remoteLicense = JSON.parse(licRaw);
-                  const regRaw = sessionStorage.getItem('garage_crm_remote_registration_v1');
+                  const regRaw = sessionStorage.getItem('garage_crm_remote_registration_v1') || localStorage.getItem('garage_crm_remote_registration_v1');
                   if (regRaw) remoteReg = JSON.parse(regRaw);
                 } catch (_) {}
                 if (remoteSettings) {

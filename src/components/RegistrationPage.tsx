@@ -247,7 +247,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                     Accessing CRM from Another PC or Laptop?
                   </strong>
                   <span className="text-xs text-slate-600 block mt-0.5">
-                    If your workshop is already registered, sign in with your existing credentials instead.
+                    If your workshop is already registered, simply log in with your credentials instead.
                   </span>
                 </div>
               </div>
@@ -256,7 +256,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                 onClick={onGoToLogin}
                 className="px-4 py-2 text-xs font-bold text-white bg-[#f95932] hover:bg-[#ea4e28] rounded-md shadow-xs transition whitespace-nowrap cursor-pointer flex-shrink-0 flex items-center gap-1.5"
               >
-                <span>Existing CRM Login</span>
+                <span>Login</span>
                 <span>→</span>
               </button>
             </div>
@@ -486,7 +486,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
                       onClick={onGoToLogin}
                       className="font-bold text-[#f95932] hover:underline cursor-pointer"
                     >
-                      Sign In to Your Existing Workshop →
+                      Sign In to Garage CRM →
                     </button>
                   </p>
                 </div>

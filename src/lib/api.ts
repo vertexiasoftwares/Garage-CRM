@@ -29,7 +29,10 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const url = `${getApiBaseUrl()}${endpoint}`;
   let token: string | null = null;
   try {
-    token = sessionStorage.getItem('garage_crm_remote_token_v1') || localStorage.getItem('garage_crm_token_v1');
+    token =
+      sessionStorage.getItem('garage_crm_remote_token_v1') ||
+      localStorage.getItem('garage_crm_remote_token_v1') ||
+      localStorage.getItem('garage_crm_token_v1');
   } catch (_) {}
 
   const headers: Record<string, string> = {
@@ -46,6 +49,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       if (response.status === 401 && (json.code === 'AUTH_TOKEN_EXPIRED' || json.code === 'AUTH_INVALID_TOKEN')) {
         try {
           sessionStorage.removeItem('garage_crm_remote_token_v1');
+          localStorage.removeItem('garage_crm_remote_token_v1');
           localStorage.removeItem('garage_crm_token_v1');
         } catch (_) {}
       }

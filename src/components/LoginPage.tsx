@@ -10,7 +10,6 @@ import {
   KeyRound,
   CarFront,
   RotateCcw,
-  Cloud,
 } from 'lucide-react';
 import { authService, type AuthUser } from '../services/authService';
 import { licenseService } from '../services/licenseService';
@@ -36,7 +35,6 @@ export default function LoginPage({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [isRemoteMode, setIsRemoteMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { showToast } = useToast();
@@ -52,15 +50,9 @@ export default function LoginPage({
     setError('');
 
     try {
-      if (isRemoteMode) {
-        const { user } = await authService.loginRemote(username.trim(), password);
-        showToast('Login successful! Welcome to ' + ((user as any).garageName || garageName), 'success');
-        onLogin(user);
-      } else {
-        const user = await authService.login(username.trim(), password);
-        showToast('Login successful! Welcome to ' + garageName, 'success');
-        onLogin(user);
-      }
+      const { user } = await authService.loginRemote(username.trim(), password, rememberMe);
+      showToast('Login successful! Welcome to ' + ((user as any).garageName || garageName), 'success');
+      onLogin(user);
     } catch (err: any) {
       const msg = err?.message || 'Invalid username or password.';
       if (msg.toLowerCase().includes('failed to fetch')) {
@@ -236,65 +228,12 @@ export default function LoginPage({
               )}
             </div>
             <h2 className="crm-heading-font text-2xl font-bold tracking-wide text-[#f95932] uppercase">
-              {isRemoteMode ? 'CLOUD GARAGE' : garageName}
+              {garageName}
             </h2>
             <p className="mt-1 text-xs font-medium text-slate-400 tracking-wide">
-              {isRemoteMode
-                ? 'Enter master credentials to load from Atlas Cloud'
-                : 'Sign in to manage your workshop bays & billing'}
+              Sign in to manage your workshop bays &amp; billing
             </p>
           </div>
-
-          {/* Mode Switcher: Local Workshop vs Existing Cloud Garage */}
-          <div className="flex rounded-lg bg-[#f4f5f7] p-1 mb-5 border border-slate-200/70">
-            <button
-              type="button"
-              onClick={() => {
-                if (isRemoteMode) {
-                  setIsRemoteMode(false);
-                  setError('');
-                  showToast('Switched to Local Workshop login.', 'info');
-                }
-              }}
-              className={`flex-1 py-2 px-3 text-xs font-bold rounded-md transition cursor-pointer ${
-                !isRemoteMode
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Local Workshop
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!isRemoteMode) {
-                  setIsRemoteMode(true);
-                  setError('');
-                  showToast('Switched to Existing Cloud Garage login.', 'info');
-                }
-              }}
-              className={`flex-1 py-2 px-3 text-xs font-bold rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                isRemoteMode
-                  ? 'bg-[#f95932] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-[#f95932]'
-              }`}
-            >
-              <Cloud size={14} />
-              <span>Existing Cloud Garage</span>
-            </button>
-          </div>
-
-          {isRemoteMode ? (
-            <div className="mb-5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-start gap-2.5">
-              <ShieldCheck size={18} className="text-emerald-600 flex-shrink-0 mt-0.5" />
-              <div className="text-xs text-emerald-950">
-                <strong className="block font-bold">Isolated Guest Garage Mode</strong>
-                <span>
-                  Access your workshop from this PC. Your sales, settings &amp; logo load directly from Atlas Cloud without saving locally.
-                </span>
-              </div>
-            </div>
-          ) : null}
 
           {error && (
             <div className="p-3.5 mb-5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex flex-col gap-2">
@@ -302,19 +241,6 @@ export default function LoginPage({
                 <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
                 <span className="font-medium leading-relaxed">{error}</span>
               </div>
-              {(error.toLowerCase().includes('existing cloud garage') || error.toLowerCase().includes('another garage')) && !isRemoteMode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsRemoteMode(true);
-                    setError('');
-                  }}
-                  className="mt-1 self-start px-3 py-1.5 rounded-md bg-[#f95932] text-white font-bold text-xs hover:bg-[#ea4e28] transition shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Cloud size={13} />
-                  <span>Switch to Existing Cloud Garage →</span>
-                </button>
-              )}
             </div>
           )}
 
@@ -379,12 +305,7 @@ export default function LoginPage({
               className="w-full py-3.5 px-4 rounded-md font-bold uppercase tracking-wider text-white bg-[#f95932] hover:bg-[#ea4e28] transition shadow-md shadow-orange-500/20 flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-50 cursor-pointer active:scale-[0.99] mt-2"
             >
               {busy ? (
-                <span>{isRemoteMode ? 'Connecting to Cloud Garage...' : 'Signing In...'}</span>
-              ) : isRemoteMode ? (
-                <>
-                  <Cloud size={17} />
-                  <span>Open My Cloud Garage</span>
-                </>
+                <span>Signing In...</span>
               ) : (
                 <>
                   <LogIn size={17} />
@@ -419,7 +340,7 @@ export default function LoginPage({
           </form>
 
           <p className="text-[11px] text-slate-400 text-center uppercase font-bold tracking-widest mt-8">
-            Vertexia Garage CRM · Version 2.0
+            Vertexia Garage CRM · Version 2.0.1
           </p>
         </div>
       </div>

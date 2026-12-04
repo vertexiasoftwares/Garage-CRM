@@ -345,6 +345,9 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
       try {
         if (authService.isRemoteSession()) {
           sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+          if (localStorage.getItem('garage_crm_remote_user_v1')) {
+            localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+          }
         } else {
           localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
         }
@@ -491,6 +494,9 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
         setIsSaving(true);
         if (authService.isRemoteSession()) {
           sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(settings));
+          if (localStorage.getItem('garage_crm_remote_user_v1')) {
+            localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(settings));
+          }
         } else {
           localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
           localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(services));

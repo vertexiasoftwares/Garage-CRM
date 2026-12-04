@@ -81,7 +81,7 @@ export const ALL_CRM_TABS = [
 export const authService = {
   isRemoteSession(): boolean {
     try {
-      return !!sessionStorage.getItem(REMOTE_SESSION_KEY);
+      return !!(sessionStorage.getItem(REMOTE_SESSION_KEY) || localStorage.getItem(REMOTE_SESSION_KEY));
     } catch (_) {
       return false;
     }
@@ -89,7 +89,7 @@ export const authService = {
 
   getToken(): string | null {
     try {
-      const remote = sessionStorage.getItem(REMOTE_TOKEN_KEY);
+      const remote = sessionStorage.getItem(REMOTE_TOKEN_KEY) || localStorage.getItem(REMOTE_TOKEN_KEY);
       if (remote) return remote;
       const local = localStorage.getItem(TOKEN_KEY);
       if (local) return local;
@@ -99,7 +99,7 @@ export const authService = {
 
   getCurrentUser(): AuthUser | null {
     try {
-      const remote = sessionStorage.getItem(REMOTE_SESSION_KEY);
+      const remote = sessionStorage.getItem(REMOTE_SESSION_KEY) || localStorage.getItem(REMOTE_SESSION_KEY);
       if (remote) return JSON.parse(remote);
       const raw = localStorage.getItem(SESSION_KEY);
       if (raw) return JSON.parse(raw);
@@ -187,7 +187,7 @@ export const authService = {
     }
   },
 
-  async loginRemote(username: string, password: string): Promise<{ user: AuthUser; settings: any }> {
+  async loginRemote(username: string, password: string, rememberMe = true): Promise<{ user: AuthUser; settings: any }> {
     try {
       const res = await fetchWithRetry(`${API_BASE}/auth/remote-login`, {
         method: 'POST',
@@ -197,25 +197,50 @@ export const authService = {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.message || 'Remote cloud garage login failed.');
+        throw new Error(data.message || 'Invalid username or password.');
       }
       if (data.token) {
         sessionStorage.setItem(REMOTE_TOKEN_KEY, data.token);
+        if (rememberMe) {
+          localStorage.setItem(REMOTE_TOKEN_KEY, data.token);
+        } else {
+          localStorage.removeItem(REMOTE_TOKEN_KEY);
+        }
       }
       const remoteUser: AuthUser = {
         ...data.user,
         isRemoteSession: true,
       };
       sessionStorage.setItem(REMOTE_SESSION_KEY, JSON.stringify(remoteUser));
+      if (rememberMe) {
+        localStorage.setItem(REMOTE_SESSION_KEY, JSON.stringify(remoteUser));
+      } else {
+        localStorage.removeItem(REMOTE_SESSION_KEY);
+      }
       if (data.settings) {
         sessionStorage.setItem(REMOTE_SETTINGS_KEY, JSON.stringify(data.settings));
+        if (rememberMe) {
+          try {
+            localStorage.setItem(REMOTE_SETTINGS_KEY, JSON.stringify(data.settings));
+          } catch (_) {}
+        }
         window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: data.settings }));
       }
       if (data.license) {
         sessionStorage.setItem('garage_crm_remote_license_v1', JSON.stringify(data.license));
+        if (rememberMe) {
+          try {
+            localStorage.setItem('garage_crm_remote_license_v1', JSON.stringify(data.license));
+          } catch (_) {}
+        }
       }
       if (data.registration) {
         sessionStorage.setItem('garage_crm_remote_registration_v1', JSON.stringify(data.registration));
+        if (rememberMe) {
+          try {
+            localStorage.setItem('garage_crm_remote_registration_v1', JSON.stringify(data.registration));
+          } catch (_) {}
+        }
       }
       window.dispatchEvent(new CustomEvent('garage-auth-changed', { detail: remoteUser }));
       return { user: remoteUser, settings: data.settings };
@@ -247,6 +272,10 @@ export const authService = {
       'garage_crm_parts_v1',
       'garage_crm_settings_v1',
       'garage_crm_remote_settings_v1',
+      'garage_crm_remote_license_v1',
+      'garage_crm_remote_registration_v1',
+      'garage_crm_remote_user_v1',
+      'garage_crm_remote_token_v1',
       'garage-intake-draft',
       'garage_next_wo_id',
       'garage_next_invoice_id',
