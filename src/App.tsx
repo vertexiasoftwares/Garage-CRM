@@ -53,6 +53,7 @@ import LicenseLockedPage from './components/LicenseLockedPage';
 import { licenseService, type BusinessRegistration, type LicenseStatus } from './services/licenseService';
 import { authService, type AuthUser } from './services/authService';
 import { workOrdersApi, quotationsApi, customersApi, vehiclesApi, partsApi, mechanicsApi, invoicesApi, settingsApi } from './lib/api';
+import { DEFAULT_CRM_BRAND_COLOR, extractBrandColorFromImage } from './utils/documentPdf';
 import { getNextInvoiceId, commitInvoiceId } from './lib/sequence';
 import { DateRangeFilter, type DateFilterValue, matchesDateFilter } from './components/DateRangeFilter';
 import CarLoadingScreen from './components/CarLoadingScreen';
@@ -286,15 +287,30 @@ function App() {
               setAppSettings(remoteSettings);
             }
             settingsApi.get()
-              .then((cloudRes) => {
+              .then(async (cloudRes) => {
                 if (isMounted && cloudRes && cloudRes.success && cloudRes.settings) {
-                  const cloudSettings = { ...defaultSettings, ...cloudRes.settings };
+                  const remoteData = cloudRes.settings;
+                  const cloudSettings: GarageSettings = {
+                    ...defaultSettings,
+                    ...(remoteSettings || {}),
+                    ...remoteData,
+                    footerQrCodeUrl: remoteData.footerQrCodeUrl !== undefined ? remoteData.footerQrCodeUrl : (remoteSettings?.footerQrCodeUrl ?? ''),
+                    footerQrLabel: remoteData.footerQrLabel !== undefined ? remoteData.footerQrLabel : (remoteSettings?.footerQrLabel ?? 'Pay online'),
+                    footerBottomText: remoteData.footerBottomText !== undefined ? remoteData.footerBottomText : (remoteSettings?.footerBottomText ?? ''),
+                    showQrOnPrint: remoteData.showQrOnPrint !== undefined ? remoteData.showQrOnPrint : (remoteSettings?.showQrOnPrint ?? true),
+                    brandColor: remoteData.brandColor !== undefined ? remoteData.brandColor : remoteSettings?.brandColor,
+                  };
+                  const isCustomLogo = Boolean(cloudSettings.logoUrl && !String(cloudSettings.logoUrl).includes('Garage-crm-logo'));
+                  if (isCustomLogo && (!cloudSettings.brandColor || cloudSettings.brandColor === DEFAULT_CRM_BRAND_COLOR)) {
+                    cloudSettings.brandColor = await extractBrandColorFromImage(cloudSettings.logoUrl);
+                  }
                   try {
                     sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(cloudSettings));
-                    if (localStorage.getItem('garage_crm_remote_settings_v1')) {
+                    if (localStorage.getItem('garage_crm_remote_user_v1') || localStorage.getItem('garage_crm_remote_settings_v1')) {
                       localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(cloudSettings));
                     }
                   } catch (_) {}
+                  if (!isMounted) return;
                   setAppSettings(cloudSettings);
                   window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: cloudSettings }));
                 }
@@ -353,11 +369,23 @@ function App() {
           // Authoritative Cloud Settings Sync: Retrieve latest garage settings & logo from MongoDB Atlas
           if (isDesktop || savedUser) {
             settingsApi.get()
-              .then((cloudRes) => {
+              .then(async (cloudRes) => {
                 if (isMounted && cloudRes && cloudRes.success && cloudRes.settings) {
-                  const cloudSettings = {
+                  let localPrev: any = {};
+                  try {
+                    const localRaw = localStorage.getItem('garage_crm_settings_v1');
+                    if (localRaw) localPrev = JSON.parse(localRaw);
+                  } catch (_) {}
+                  const remoteData = cloudRes.settings;
+                  const cloudSettings: GarageSettings = {
                     ...defaultSettings,
-                    ...cloudRes.settings,
+                    ...localPrev,
+                    ...remoteData,
+                    footerQrCodeUrl: remoteData.footerQrCodeUrl !== undefined ? remoteData.footerQrCodeUrl : (localPrev.footerQrCodeUrl ?? ''),
+                    footerQrLabel: remoteData.footerQrLabel !== undefined ? remoteData.footerQrLabel : (localPrev.footerQrLabel ?? 'Pay online'),
+                    footerBottomText: remoteData.footerBottomText !== undefined ? remoteData.footerBottomText : (localPrev.footerBottomText ?? ''),
+                    showQrOnPrint: remoteData.showQrOnPrint !== undefined ? remoteData.showQrOnPrint : (localPrev.showQrOnPrint ?? true),
+                    brandColor: remoteData.brandColor !== undefined ? remoteData.brandColor : localPrev.brandColor,
                   };
                   if (!cloudSettings.quotationFooterNotes) {
                     cloudSettings.quotationFooterNotes = defaultSettings.quotationFooterNotes;
@@ -369,12 +397,17 @@ function App() {
                   ) {
                     cloudSettings.logoUrl = 'Garage-crm-logo.png';
                   }
+                  const isCustomLogo = Boolean(cloudSettings.logoUrl && !String(cloudSettings.logoUrl).includes('Garage-crm-logo'));
+                  if (isCustomLogo && (!cloudSettings.brandColor || cloudSettings.brandColor === DEFAULT_CRM_BRAND_COLOR)) {
+                    cloudSettings.brandColor = await extractBrandColorFromImage(cloudSettings.logoUrl);
+                  }
                   try {
                     localStorage.setItem('garage_crm_settings_v1', JSON.stringify(cloudSettings));
                     if (Array.isArray(cloudRes.services) && cloudRes.services.length > 0) {
                       localStorage.setItem('garage_crm_services_catalog_v1', JSON.stringify(cloudRes.services));
                     }
                   } catch (_) {}
+                  if (!isMounted) return;
                   setAppSettings(cloudSettings);
                   window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: cloudSettings }));
                 }
@@ -493,10 +526,15 @@ function App() {
 
   const [appSettings, setAppSettings] = useState<GarageSettings>(() => {
     try {
-      const remote = sessionStorage.getItem('garage_crm_remote_settings_v1');
-      if (remote) return { ...defaultSettings, ...JSON.parse(remote) };
+      const isRemote = Boolean(sessionStorage.getItem('garage_crm_remote_user_v1') || localStorage.getItem('garage_crm_remote_user_v1'));
+      if (isRemote) {
+        const remote = sessionStorage.getItem('garage_crm_remote_settings_v1') || localStorage.getItem('garage_crm_remote_settings_v1');
+        if (remote) return { ...defaultSettings, ...JSON.parse(remote) };
+      }
       const saved = localStorage.getItem('garage_crm_settings_v1');
       if (saved) return { ...defaultSettings, ...JSON.parse(saved) };
+      const remoteFallback = sessionStorage.getItem('garage_crm_remote_settings_v1') || localStorage.getItem('garage_crm_remote_settings_v1');
+      if (remoteFallback) return { ...defaultSettings, ...JSON.parse(remoteFallback) };
     } catch (_) {}
     return defaultSettings;
   });
@@ -507,10 +545,13 @@ function App() {
         setAppSettings(e.detail);
       } else {
         try {
-          const remote = sessionStorage.getItem('garage_crm_remote_settings_v1');
-          if (remote) {
-            setAppSettings({ ...defaultSettings, ...JSON.parse(remote) });
-            return;
+          const isRemote = Boolean(sessionStorage.getItem('garage_crm_remote_user_v1') || localStorage.getItem('garage_crm_remote_user_v1'));
+          if (isRemote) {
+            const remote = sessionStorage.getItem('garage_crm_remote_settings_v1') || localStorage.getItem('garage_crm_remote_settings_v1');
+            if (remote) {
+              setAppSettings({ ...defaultSettings, ...JSON.parse(remote) });
+              return;
+            }
           }
           const saved = localStorage.getItem('garage_crm_settings_v1');
           if (saved) setAppSettings({ ...defaultSettings, ...JSON.parse(saved) });
@@ -1165,7 +1206,16 @@ function App() {
                   if (regRaw) remoteReg = JSON.parse(regRaw);
                 } catch (_) {}
                 if (remoteSettings) {
-                  setAppSettings(remoteSettings);
+                  const mergedRemote: GarageSettings = { ...defaultSettings, ...remoteSettings };
+                  const isCustomLogo = Boolean(mergedRemote.logoUrl && !String(mergedRemote.logoUrl).includes('Garage-crm-logo'));
+                  if (isCustomLogo && (!mergedRemote.brandColor || mergedRemote.brandColor === DEFAULT_CRM_BRAND_COLOR)) {
+                    extractBrandColorFromImage(mergedRemote.logoUrl).then((detected) => {
+                      const updated = { ...mergedRemote, brandColor: detected };
+                      setAppSettings(updated);
+                      window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: updated }));
+                    });
+                  }
+                  setAppSettings(mergedRemote);
                 }
                 setSystemState(prev => ({
                   ...prev,
@@ -1188,13 +1238,18 @@ function App() {
                 }
               } catch (_) {}
 
-              settingsApi.get().then((cloudRes) => {
+              settingsApi.get().then(async (cloudRes) => {
                 if (cloudRes && cloudRes.success && cloudRes.settings) {
-                  setAppSettings(cloudRes.settings);
+                  const syncedSettings: GarageSettings = { ...defaultSettings, ...cloudRes.settings };
+                  const isCustomLogo = Boolean(syncedSettings.logoUrl && !String(syncedSettings.logoUrl).includes('Garage-crm-logo'));
+                  if (isCustomLogo && (!syncedSettings.brandColor || syncedSettings.brandColor === DEFAULT_CRM_BRAND_COLOR)) {
+                    syncedSettings.brandColor = await extractBrandColorFromImage(syncedSettings.logoUrl);
+                  }
+                  setAppSettings(syncedSettings);
                   try {
-                    localStorage.setItem('garage_crm_settings_v1', JSON.stringify(cloudRes.settings));
+                    localStorage.setItem('garage_crm_settings_v1', JSON.stringify(syncedSettings));
                   } catch (_) {}
-                  window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: cloudRes.settings }));
+                  window.dispatchEvent(new CustomEvent('garage-settings-updated', { detail: syncedSettings }));
                 }
               }).catch(() => {});
 

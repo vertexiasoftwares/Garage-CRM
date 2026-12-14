@@ -58,7 +58,7 @@ export interface ReceiptData {
 
 export const buildReceiptLines = ({
   receipt = {},
-  paperSize = '80mm',
+  paperSize = 'A4',
   type = 'Invoice',
 }: {
   receipt?: ReceiptData;
@@ -136,13 +136,13 @@ export const printThermalOrWindowsReceipt = async ({
 } = {}): Promise<{ success: boolean; status: string; reason?: string; preview?: string }> => {
   const printerSettings = {
     printerMode: 'windows',
-    paperSize: '80mm',
+    paperSize: 'A4',
     printerName: '',
     autoPrint: true,
     ...settings,
   };
 
-  const paperSize = printerSettings.paperSize || '80mm';
+  const paperSize = printerSettings.paperSize || 'A4';
   const lines = buildReceiptLines({ receipt, paperSize, type });
   const content = lines.join('\n');
 
@@ -161,9 +161,43 @@ export const printThermalOrWindowsReceipt = async ({
     return { success: true, status: 'browser_print', preview: content };
   }
 
+  let htmlContent = '';
+  if (paperSize === 'A4') {
+    const { buildA4DocumentHtml } = await import('./documentPdf');
+    htmlContent = buildA4DocumentHtml({
+      type: type.toLowerCase().includes('quote') ? 'quotation' : 'invoice',
+      documentNumber: receipt.invoiceNumber || receipt.billNumber || 'DOC-0001',
+      date: receipt.date || new Date().toLocaleDateString('en-GB'),
+      status: 'Paid',
+      customer: {
+        name: receipt.customer?.name || 'Walk-in Customer',
+        phone: receipt.customer?.phone || '',
+      },
+      vehicle: {
+        name: receipt.customer?.vehicle || '',
+        plate: receipt.customer?.plate || '',
+      },
+      paymentMethod: receipt.paymentMethod || 'Cash',
+      items: (receipt.items || []).map((item) => ({
+        description: item.name || 'Item',
+        qty: item.quantity ?? 1,
+        unitPrice: item.price ?? 0,
+        total: item.subtotal ?? (item.quantity ?? 1) * (item.price ?? 0),
+      })),
+      subtotal: receipt.subtotal ?? receipt.total ?? 0,
+      discount: receipt.discount ?? 0,
+      taxAmount: receipt.tax ?? 0,
+      total: receipt.total ?? 0,
+      paidAmount: receipt.paidAmount,
+      terms: receipt.receiptFooter,
+      notes: receipt.receiptTerms,
+    });
+  }
+
   try {
     const result = await desktopApp.printReceipt({
       content,
+      htmlContent,
       printerName: printerSettings.printerName || '',
       paperSize,
       autoPrint: true,

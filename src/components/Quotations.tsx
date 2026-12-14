@@ -12,6 +12,7 @@ import {
   ChevronRight,
   CircleCheck,
   Clock3,
+  Download,
   Eye,
   FileText,
   Pencil,
@@ -21,6 +22,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { downloadA4DocumentPdf, getDocumentAccentCssVars, readStoredDocSettings, resolveDocumentTermsText } from "../utils/documentPdf";
+import CleanA4Footer from "./CleanA4Footer";
+import CleanA4HeaderBoxes from "./CleanA4HeaderBoxes";
 
 type QuoteStatus = "Awaiting Approval" | "Approved" | "Draft" | "Rejected" | "Expired" | "Pending";
 type QuoteItem = { name: string; quantity: number; unitPrice: number };
@@ -64,12 +68,7 @@ function Quotations({
   refreshTrigger?: number;
   onSynced?: () => void;
 }) {
-  const [docSettings, setDocSettings] = useState<any>(() => {
-    try {
-      const saved = localStorage.getItem('garage_crm_settings_v1');
-      return saved ? JSON.parse(saved) : null;
-    } catch (_) { return null; }
-  });
+  const [docSettings, setDocSettings] = useState<any>(() => readStoredDocSettings());
 
   const currencyCode = docSettings?.currency || "USD";
   const money = (value: number) => `${currencyCode} ${(Number(value) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -143,15 +142,14 @@ function Quotations({
   useEffect(() => {
     const onSettings = (e: any) => {
       if (e.detail) setDocSettings(e.detail);
-      else {
-        try {
-          const saved = localStorage.getItem('garage_crm_settings_v1');
-          if (saved) setDocSettings(JSON.parse(saved));
-        } catch (_) {}
-      }
+      else setDocSettings(readStoredDocSettings());
     };
     window.addEventListener('garage-settings-updated', onSettings);
-    return () => window.removeEventListener('garage-settings-updated', onSettings);
+    window.addEventListener('garage-auth-changed', onSettings);
+    return () => {
+      window.removeEventListener('garage-settings-updated', onSettings);
+      window.removeEventListener('garage-auth-changed', onSettings);
+    };
   }, []);
 
   const fetchAndMergeQuotations = () => {
@@ -318,6 +316,59 @@ function Quotations({
     }
   };
 
+  const handleDownloadQuotePdf = (quote: Quote) => {
+    const taxRate = typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0;
+    const taxAmount = (quote.amount * taxRate) / 100;
+    const items =
+      quote.items && quote.items.length > 0
+        ? quote.items.map((item) => ({
+            description: item.name,
+            qty: item.quantity,
+            unitPrice: item.unitPrice,
+            total: item.quantity * item.unitPrice,
+          }))
+        : [
+            {
+              description: quote.service || quote.detail || "Automotive Quotation Item",
+              qty: 1,
+              unitPrice: quote.amount,
+              total: quote.amount,
+            },
+          ];
+
+    downloadA4DocumentPdf(
+      {
+        type: "quotation",
+        documentNumber: quote.id,
+        date: quote.date || new Date().toLocaleDateString("en-GB"),
+        validUntilOrDueDate: `${docSettings?.quotationValidityDays || 15} days from issue`,
+        validUntilLabel: "Validity",
+        status: quote.status,
+        currency: currencyCode,
+        customer: {
+          name: quote.customer || "Walk-in Customer",
+        },
+        vehicle: {
+          name: quote.vehicle,
+          model: quote.model,
+          year: quote.year,
+          plate: quote.plate,
+          vin: quote.vin || quote.chassisNumber,
+        },
+        advisor: quote.advisor || "Unassigned",
+        scopeOrComplaint: quote.detail || quote.service,
+        items,
+        subtotal: quote.amount,
+        taxRate,
+        taxAmount,
+        total: quote.amount + taxAmount,
+        terms: resolveDocumentTermsText("quotation", docSettings),
+        docSettings,
+      },
+      notify
+    );
+  };
+
   return (
     <main className="quote-management">
       <header className="quote-page-heading">
@@ -373,9 +424,23 @@ function Quotations({
                     <td><span className={`quote-status-badge ${statusClass[quote.status]}`}>{quote.status}</span></td>
                     <td>{quote.date}</td><td className="quote-amount">{money(quote.amount)}</td>
                     <td>
-                      <button className="quote-row-view" aria-label={`View ${quote.id}`} onClick={(event) => { event.stopPropagation(); setSelectedId(quote.id); }}>
-                        <Eye size={15} />
-                      </button>
+                      <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                        <button className="quote-row-view" aria-label={`View ${quote.id}`} title="Preview Quotation" onClick={(event) => { event.stopPropagation(); setSelectedId(quote.id); }}>
+                          <Eye size={15} />
+                        </button>
+                        <button
+                          className="quote-row-view"
+                          aria-label={`Download PDF ${quote.id}`}
+                          title="Download A4 PDF"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedId(quote.id);
+                            handleDownloadQuotePdf(quote);
+                          }}
+                        >
+                          <Download size={14} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -412,8 +477,8 @@ function Quotations({
 
             {/* Paper Document matching New Intake */}
             <article className="intake-preview-paper" style={{ borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 4px rgba(0,0,0,0.03)", padding: "14px" }}>
-              <header className="intake-paper-header" style={{ alignItems: "flex-start", paddingTop: "0px", paddingBottom: "12px", borderBottom: "2px solid #0f172a" }}>
-                <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <header className="intake-paper-header" style={{ alignItems: "center", paddingTop: "2px", paddingBottom: "14px", borderBottom: "2px solid #0f172a" }}>
+                <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "14px" }}>
                   {docSettings?.showLogoOnPrint !== false && (
                     <img
                       src={
@@ -422,26 +487,26 @@ function Quotations({
                           : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                       }
                       alt="Company Logo"
-                      style={{ height: "46px", width: "46px", objectFit: "contain", display: "block", borderRadius: "8px" }}
+                      style={{ height: "64px", width: "auto", maxWidth: "130px", objectFit: "contain", display: "block" }}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                       }}
                     />
                   )}
                   <div>
-                    <strong style={{ fontSize: "14px", fontWeight: 800, color: "#0f172a", display: "block", lineHeight: 1.2 }}>
-                      {(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}
+                    <strong style={{ fontFamily: "'LunaObscura', 'HS_LunaObscura', sans-serif", fontSize: "17px", fontWeight: 800, letterSpacing: "0.03em", textTransform: "uppercase", color: "#0f172a", display: "block", lineHeight: 1.2 }}>
+                      {docSettings?.garageName || "Garage Workshop"}
                     </strong>
-                    <span style={{ fontSize: "10.5px", color: "#64748b", fontWeight: 500, display: "block", marginTop: "2px" }}>
-                      {docSettings?.facilitySubtitle || docSettings?.address || "Automotive Care & Diagnostics Center"}
+                    <span style={{ fontSize: "11.5px", color: "#475569", fontWeight: 500, display: "block", marginTop: "3px" }}>
+                      {[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).join(", ") || docSettings?.facilitySubtitle || "Automotive Care & Diagnostics Center"}
                     </span>
-                    {(docSettings?.phone || docSettings?.email || docSettings?.crNumber) && (
-                      <small style={{ fontSize: "9px", color: "#94a3b8", display: "block", marginTop: "2px" }}>
+                    {(docSettings?.phone || docSettings?.email || docSettings?.crNumber || docSettings?.taxNumber) && (
+                      <small style={{ fontSize: "10px", color: "#64748b", display: "block", marginTop: "2px" }}>
                         {[
                           docSettings?.phone ? `Tel: ${docSettings.phone}` : null,
                           docSettings?.email ? `Email: ${docSettings.email}` : null,
                           docSettings?.crNumber ? `C.R: ${docSettings.crNumber}` : null,
-                          docSettings?.taxNumber ? `Tax/TIN: ${docSettings.taxNumber}` : null,
+                          docSettings?.taxNumber ? `Tax/VAT: ${docSettings.taxNumber}` : null,
                         ].filter(Boolean).join(" · ")}
                       </small>
                     )}
@@ -516,23 +581,22 @@ function Quotations({
                 </table>
               </div>
 
-              {/* Highlighted Total Amount Banner */}
+              {/* Clean Total Summary Line */}
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  background: "#fff0eb",
-                  padding: "10px 14px",
-                  borderRadius: "6px",
+                  padding: "10px 2px",
+                  borderTop: "1px solid #cbd5e1",
+                  borderBottom: "1px solid #cbd5e1",
                   margin: "12px 0 10px",
-                  border: "1px solid #ffd8c4",
                 }}
               >
-                <strong style={{ color: "#ea580c", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+                <strong style={{ color: "#0f172a", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.02em" }}>
                   Total Amount ({currencyCode})
                 </strong>
-                <strong style={{ color: "#ea580c", fontSize: "16px", fontWeight: 800 }}>
+                <strong style={{ color: "#0f172a", fontSize: "15px", fontWeight: 800 }}>
                   {money(selectedQuote.amount)}
                 </strong>
               </div>
@@ -578,7 +642,7 @@ function Quotations({
                   onClick={() => window.print()}
                 >
                   <Printer size={15} />
-                  Print Quotation
+                  Print A4
                 </button>
 
                 <button
@@ -588,25 +652,47 @@ function Quotations({
                     justifyContent: "center",
                     gap: "6px",
                     padding: "9px 12px",
-                    background: "#f1f5f9",
-                    color: "#334155",
+                    background: "#0f172a",
+                    color: "#ffffff",
                     borderRadius: "8px",
-                    border: "1px solid #cbd5e1",
-                    fontWeight: 600,
+                    border: 0,
+                    fontWeight: 700,
                     fontSize: "12px",
-                    cursor: "pointer"
+                    cursor: "pointer",
+                    boxShadow: "0 2px 6px rgba(15, 23, 42, 0.2)"
                   }}
-                  onClick={() => {
-                    if (navigator.clipboard) {
-                      navigator.clipboard.writeText(`${window.location.origin}/#quote-${selectedQuote.id}`);
-                    }
-                    notify(`Quotation link for ${selectedQuote.id} copied.`);
-                  }}
+                  onClick={() => handleDownloadQuotePdf(selectedQuote)}
                 >
-                  <Share2 size={14} />
-                  Share Link
+                  <Download size={15} />
+                  Download PDF
                 </button>
               </div>
+
+              <button
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  padding: "8px 12px",
+                  background: "#f1f5f9",
+                  color: "#334155",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  fontWeight: 600,
+                  fontSize: "11.5px",
+                  cursor: "pointer"
+                }}
+                onClick={() => {
+                  if (navigator.clipboard) {
+                    navigator.clipboard.writeText(`${window.location.origin}/#quote-${selectedQuote.id}`);
+                  }
+                  notify(`Quotation link for ${selectedQuote.id} copied.`);
+                }}
+              >
+                <Share2 size={14} />
+                Share Link
+              </button>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                 <button
@@ -678,13 +764,12 @@ function Quotations({
         )}
       </div>
 
-      {/* Off-screen / Print-only Single-Page Official Quotation */}
+      {/* Off-screen / Print-only Clean Minimalist A4 Quotation */}
       {selectedQuote && (
         <div className="printable-tax-invoice-wrapper" id="printable-quotation">
-          <div className="printable-tax-invoice">
-            {/* Quotation Slip Header */}
-            <div className="tax-invoice-header">
-              <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <div className="printable-tax-invoice clean-a4-doc" style={getDocumentAccentCssVars(docSettings) as any}>
+            <div className="clean-a4-header">
+              <div className="clean-a4-logo">
                 {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
@@ -692,124 +777,128 @@ function Quotations({
                         ? docSettings.logoUrl
                         : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
-                    alt="Company Logo"
-                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
+                    alt={docSettings?.garageName || "Company Logo"}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
                 )}
+              </div>
+              <div className="clean-a4-company">
                 <div>
-                  <h2>{(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}</h2>
-                  <p>{docSettings?.facilitySubtitle || docSettings?.address || "Automotive Care & Diagnostics Center"}</p>
-                  {(docSettings?.phone || docSettings?.email || docSettings?.crNumber) && (
-                    <p>
-                      {[
-                        docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
-                        docSettings?.email ? `Email: ${docSettings.email}` : null,
-                        docSettings?.crNumber ? `C.R: ${docSettings.crNumber}` : null,
-                        docSettings?.taxNumber ? `Tax/TIN: ${docSettings.taxNumber}` : null,
-                      ].filter(Boolean).join(" · ")}
-                    </p>
-                  )}
+                  <strong>{docSettings?.garageName || "Garage Workshop"}</strong>
+                  {[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).length > 0
+                    ? `, ${Array.from(new Set([docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean))).join(", ")}`
+                    : ""}
                 </div>
-              </div>
-              <div className="tax-invoice-meta">
-                <span className="tax-invoice-badge" style={{ background: "#eff6ff", color: "#1d4ed8", borderColor: "#bfdbfe" }}>
-                  PRICE QUOTATION / عرض أسعار
-                </span>
-                <h3>{selectedQuote.id}</h3>
-                <p>Date: {selectedQuote.date || new Date().toLocaleDateString("en-GB")}</p>
-                <p>Status: {selectedQuote.status}</p>
+                {docSettings?.facilitySubtitle && <div>{docSettings.facilitySubtitle}</div>}
+                {(docSettings?.crNumber || docSettings?.taxNumber) && (
+                  <div>
+                    {[
+                      docSettings?.crNumber ? `Co. Reg. No.: ${docSettings.crNumber}` : null,
+                      docSettings?.taxNumber ? `Tax / VAT No.: ${docSettings.taxNumber}` : null,
+                    ].filter(Boolean).join("   ")}
+                  </div>
+                )}
+                {(docSettings?.email || docSettings?.phone) && (
+                  <div>
+                    {[
+                      docSettings?.email ? `Email: ${docSettings.email}` : null,
+                      docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
+                    ].filter(Boolean).join("   ")}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Customer & Vehicle Grid */}
-            <div className="tax-invoice-grid">
-              <div>
-                <strong>Customer Details</strong>
-                <div className="party-name">{selectedQuote.customer}</div>
-                <div className="party-detail">Advisor: {selectedQuote.advisor || "Unassigned"}</div>
-              </div>
-              <div>
-                <strong>Vehicle Details</strong>
-                <div className="party-name">{selectedQuote.vehicle} {selectedQuote.model ? `• ${selectedQuote.model}` : ""} {selectedQuote.year ? `(${selectedQuote.year})` : ""}</div>
-                <div className="party-detail">
-                  Plate: {selectedQuote.plate || "TBD"}
-                  {(selectedQuote.vin || selectedQuote.chassisNumber) ? ` · VIN: ${selectedQuote.vin || selectedQuote.chassisNumber}` : ""}
-                </div>
-              </div>
-            </div>
+            <CleanA4HeaderBoxes
+              leftTitle="QUOTE TO:"
+              customerName={selectedQuote.customer || "Walk-in Customer"}
+              vehicleDetails={[
+                `${selectedQuote.vehicle}${selectedQuote.model ? ` ${selectedQuote.model}` : ""}${selectedQuote.year ? ` (${selectedQuote.year})` : ""}`,
+                `Plate: ${selectedQuote.plate || "TBD"}`,
+                ...(selectedQuote.vin || selectedQuote.chassisNumber ? [`VIN: ${selectedQuote.vin || selectedQuote.chassisNumber}`] : []),
+              ]}
+              advisorOrTech={`Service Advisor: ${selectedQuote.advisor || "Unassigned"}`}
+              scopeLabel="Service Scope"
+              scopeValue={selectedQuote.detail || selectedQuote.service}
+              refColumns={[
+                { header: "QUOTATION NO.", value: selectedQuote.id },
+                { header: "VALID FOR", value: `${docSettings?.quotationValidityDays || 15} days` },
+                { header: "STATUS", value: selectedQuote.status },
+                { header: "QUOTE DATE", value: selectedQuote.date || new Date().toLocaleDateString("en-GB") },
+              ]}
+            />
 
-            {/* Items Table */}
-            <table className="tax-invoice-table">
+            <table className="clean-a4-items-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left", width: "60%" }}>Description / Item</th>
-                  <th style={{ textAlign: "center", width: "15%" }}>Qty</th>
-                  <th style={{ textAlign: "right", width: "25%" }}>Amount ({currencyCode})</th>
+                  <th>Description</th>
+                  <th style={{ textAlign: "center", width: "70px" }}>Quantity</th>
+                  <th style={{ textAlign: "right", width: "110px" }}>Price</th>
+                  <th style={{ textAlign: "right", width: "65px" }}>VAT</th>
+                  <th style={{ textAlign: "right", width: "120px" }}>Amount ({currencyCode})</th>
                 </tr>
               </thead>
               <tbody>
                 {selectedQuote.items && selectedQuote.items.length > 0 ? (
                   selectedQuote.items.map((item, idx) => (
                     <tr key={idx}>
-                      <td>
-                        <div className="item-title">{item.name}</div>
-                      </td>
+                      <td><div className="item-title">{item.name}</div></td>
                       <td style={{ textAlign: "center" }}>{item.quantity}</td>
-                      <td style={{ textAlign: "right", fontWeight: 600 }}>{money(item.quantity * item.unitPrice)}</td>
+                      <td style={{ textAlign: "right" }}>{money(item.unitPrice).replace(/^[A-Za-z]+\s*/, "")}</td>
+                      <td style={{ textAlign: "right" }}>{typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</td>
+                      <td style={{ textAlign: "right", fontWeight: 600 }}>{money(item.quantity * item.unitPrice).replace(/^[A-Za-z]+\s*/, "")}</td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td>
-                      <div className="item-title">{selectedQuote.service || selectedQuote.detail || "Automotive Quotation Item"}</div>
-                    </td>
+                    <td><div className="item-title">{selectedQuote.service || selectedQuote.detail || "Automotive Quotation Item"}</div></td>
                     <td style={{ textAlign: "center" }}>1</td>
-                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(selectedQuote.amount)}</td>
+                    <td style={{ textAlign: "right" }}>{money(selectedQuote.amount).replace(/^[A-Za-z]+\s*/, "")}</td>
+                    <td style={{ textAlign: "right" }}>{typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(selectedQuote.amount).replace(/^[A-Za-z]+\s*/, "")}</td>
                   </tr>
                 )}
               </tbody>
             </table>
 
-            {/* Totals Section */}
-            <div className="tax-invoice-totals-wrap">
-              <div className="tax-invoice-totals">
+            <div className="clean-a4-totals-wrap">
+              <div className="clean-a4-totals">
                 <div>
-                  <span>Subtotal</span>
-                  <strong>{money(selectedQuote.amount)}</strong>
+                  <span>Subtotal without VAT</span>
+                  <span>{money(selectedQuote.amount).replace(/^[A-Za-z]+\s*/, "")}</span>
                 </div>
                 <div>
-                  <span>VAT ({typeof docSettings?.taxRate === 'number' ? docSettings.taxRate : 0}%)</span>
-                  <strong>{money((selectedQuote.amount * (typeof docSettings?.taxRate === 'number' ? docSettings.taxRate : 0)) / 100)}</strong>
+                  <span>VAT {typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</span>
+                  <span>{money((selectedQuote.amount * (typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0)) / 100).replace(/^[A-Za-z]+\s*/, "")}</span>
                 </div>
-                <div className="grand-total-row">
-                  <span>Grand Total</span>
-                  <span>{money(selectedQuote.amount + ((selectedQuote.amount * (typeof docSettings?.taxRate === 'number' ? docSettings.taxRate : 0)) / 100))}</span>
+                <div className="clean-total-line">
+                  <span>Total {currencyCode}</span>
+                  <span>{money(selectedQuote.amount + ((selectedQuote.amount * (typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0)) / 100)).replace(/^[A-Za-z]+\s*/, "")}</span>
                 </div>
               </div>
             </div>
 
-            {/* Footer Notes & Signatures */}
-            <div className="tax-invoice-footer">
-              <div>
-                <p className="thank-you">{docSettings?.quotationFooterNotes || `Thank you for considering ${docSettings?.garageName || "Garage Workspace"}!`}</p>
-                <p className="warranty">This quotation is valid for {docSettings?.quotationValidityDays || 15} days from date of issue.</p>
+            {resolveDocumentTermsText("quotation", docSettings) && (
+              <div className="clean-a4-terms">
+                <h4>Terms &amp; Conditions</h4>
+                <p>{resolveDocumentTermsText("quotation", docSettings)}</p>
               </div>
-              {docSettings?.showSignatureLine !== false && (
-                <div className="tax-invoice-signatures">
-                  <div className="sig-block">
-                    <div className="sig-line"></div>
-                    <span>Service Advisor</span>
-                  </div>
-                  <div className="sig-block">
-                    <div className="sig-line"></div>
-                    <span>Customer Approval</span>
-                  </div>
-                </div>
-              )}
-            </div>
+            )}
+
+            {docSettings?.showSignatureLine !== false && (
+              <div className="clean-a4-signatures">
+                <div><div className="sig-line" /><span>Service Advisor</span></div>
+                <div><div className="sig-line" /><span>Customer Approval</span></div>
+              </div>
+            )}
+
+            <CleanA4Footer
+              docSettings={docSettings}
+              documentTitle="Quotation"
+              documentNumber={selectedQuote.id}
+            />
           </div>
         </div>
       )}

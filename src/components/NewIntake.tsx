@@ -25,6 +25,7 @@ import {
   ChevronDown,
   ClipboardList,
   Clock,
+  Download,
   FileText,
   History,
   Printer,
@@ -48,6 +49,8 @@ import {
   UserRound,
   Wrench,
 } from "lucide-react";
+import { downloadA4DocumentPdf, getDocumentAccentCssVars, readStoredDocSettings, resolveDocumentTermsText } from "../utils/documentPdf";
+import CleanA4Footer from "./CleanA4Footer";
 
 type IntakeFormData = {
   workOrder: string;
@@ -546,7 +549,7 @@ function NewIntake(props: {
   const [invoiceDate, setInvoiceDate] = useState(initialInvoiceDate);
   const [invoiceDueDate, setInvoiceDueDate] = useState("");
   const [paymentTerms, setPaymentTerms] = useState("Due on Receipt");
-  const [invoiceNotes, setInvoiceNotes] = useState("Thank you for choosing our service. Please contact us for any further assistance.");
+  const [invoiceNotes, setInvoiceNotes] = useState(() => readStoredDocSettings()?.invoiceFooterNotes || "");
   const [invoiceItemsTab, setInvoiceItemsTab] = useState<"parts" | "labour">("parts");
   const [invoicePreviewTab, setInvoicePreviewTab] = useState<"Invoice Preview" | "Payment">("Invoice Preview");
   const [paymentMethod, setPaymentMethod] = useState("Cash");
@@ -560,12 +563,7 @@ function NewIntake(props: {
   const [documentType, setDocumentType] = useState<DocumentType>("Quotation");
   const previewRef = useRef<HTMLElement>(null);
 
-  const [docSettings, setDocSettings] = useState<any>(() => {
-    try {
-      const saved = localStorage.getItem("garage_crm_settings_v1");
-      return saved ? JSON.parse(saved) : null;
-    } catch (_) { return null; }
-  });
+  const [docSettings, setDocSettings] = useState<any>(() => readStoredDocSettings());
   const [customServices, setCustomServices] = useState<any[]>(() => {
     try {
       const saved = localStorage.getItem("garage_crm_services_catalog_v1");
@@ -698,12 +696,7 @@ function NewIntake(props: {
 
     const onSettings = (e: any) => {
       if (e.detail) setDocSettings(e.detail);
-      else {
-        try {
-          const saved = localStorage.getItem("garage_crm_settings_v1");
-          if (saved) setDocSettings(JSON.parse(saved));
-        } catch (_) {}
-      }
+      else setDocSettings(readStoredDocSettings());
     };
     const onServices = (e: any) => {
       if (e.detail && Array.isArray(e.detail)) setCustomServices(e.detail);
@@ -715,6 +708,7 @@ function NewIntake(props: {
       }
     };
     window.addEventListener("garage-settings-updated", onSettings);
+    window.addEventListener("garage-auth-changed", onSettings);
     window.addEventListener("garage_services_updated", onServices);
 
     return () => {
@@ -723,6 +717,7 @@ function NewIntake(props: {
       window.removeEventListener("focus", loadMechanics);
       window.removeEventListener("garage_parts_updated", loadParts);
       window.removeEventListener("garage-settings-updated", onSettings);
+      window.removeEventListener("garage-auth-changed", onSettings);
       window.removeEventListener("garage_services_updated", onServices);
     };
   }, []);
@@ -1139,17 +1134,106 @@ function NewIntake(props: {
     ...additionalCharges.map((charge) => ({ description: charge.name, price: charge.amount })),
   ];
   const [quoteNumber, _setQuoteNumber] = useState<string>(() => getNextQuotationId());
-  const quoteValidityDays = (() => {
-    if (docSettings?.quotationValidityDays) return docSettings.quotationValidityDays;
-    if (!quotationDate || !quotationValidUntil) return 7;
-    const start = new Date(`${quotationDate}T00:00:00Z`).getTime();
-    const end = new Date(`${quotationValidUntil}T00:00:00Z`).getTime();
-    if (!Number.isFinite(start) || !Number.isFinite(end)) return 7;
-    return Math.max(1, Math.ceil((end - start) / 86_400_000));
-  })();
   const totalPaid = payments.reduce((total, payment) => total + payment.amount, 0);
   const balanceDue = Math.max(0, quotationTotal - totalPaid);
   const paymentStatus = balanceDue === 0 ? "Fully Paid" : totalPaid > 0 ? "Partially Paid" : "Unpaid";
+
+  const handleDownloadCurrentPdf = () => {
+    const isInvoice = step >= 8;
+    const isJobCard = step === 7;
+    const items = [
+      ...externalParts.map((part) => {
+        const price = part.originalPrice + part.commission;
+        return {
+          description: part.name,
+          subtext: "Part",
+          qty: 1,
+          unitPrice: price,
+          total: price,
+        };
+      }),
+      ...labourCharges.map((charge) => {
+        const hours = charge.hours ?? 2;
+        const rate = charge.rate ?? (hours > 0 ? charge.amount / hours : 0);
+        return {
+          description: charge.service,
+          subtext: charge.mechanic ? `Technician: ${charge.mechanic}` : "Labour",
+          qty: `${hours.toFixed(1)} hrs`,
+          unitPrice: rate,
+          total: charge.amount,
+        };
+      }),
+      ...additionalCharges.map((charge) => ({
+        description: charge.name,
+        subtext: "Additional Charge",
+        qty: 1,
+        unitPrice: charge.amount,
+        total: charge.amount,
+      })),
+    ];
+
+    const taxRate = typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0;
+    const taxAmount = (quotationTotal * taxRate) / 100;
+    const vehicleName =
+      vehicle.carName || `${vehicle.make} ${vehicle.model}`.trim() || "Vehicle";
+
+    downloadA4DocumentPdf(
+      {
+        type: isInvoice ? "invoice" : isJobCard ? "jobcard" : "quotation",
+        documentNumber: isInvoice ? invoiceNumber : isJobCard ? form.workOrder : quoteNumber,
+        date: isInvoice
+          ? formatDate(invoiceDate)
+          : isJobCard
+          ? formatDate(repairDate)
+          : formatDate(quotationDate),
+        validUntilOrDueDate: isInvoice
+          ? invoiceDueDate
+            ? formatDate(invoiceDueDate)
+            : paymentTerms
+          : !isJobCard
+          ? formatDate(quotationValidUntil)
+          : completionDate
+          ? formatDate(completionDate)
+          : undefined,
+        validUntilLabel: isInvoice ? "Due Date" : isJobCard ? "Completed" : "Valid Until",
+        workOrderNumber: form.workOrder,
+        status: isInvoice ? paymentStatus : isJobCard ? repairStatus : quotationStatus,
+        currency: currencyCode,
+        customer: {
+          name: customer.name || "Walk-in Customer",
+          phone: customer.mobile,
+          email: customer.email,
+        },
+        vehicle: {
+          name: vehicleName,
+          make: vehicle.make,
+          model: vehicle.model,
+          year: vehicle.year,
+          plate: vehicle.plateNumber,
+          vin: vehicle.vin || vehicle.chassisNumber,
+          mileage: vehicle.mileage,
+          color: vehicle.color,
+        },
+        advisor: form.advisor,
+        mechanic: form.mechanic,
+        scopeOrComplaint: complaint || (selectedServices.length > 0 ? selectedServices.join(", ") : undefined),
+        items,
+        subtotal: quotationSubtotal,
+        discount: quotationDiscount,
+        taxRate,
+        taxAmount,
+        total: quotationTotal + taxAmount,
+        paidAmount: isInvoice && step === 9 ? totalPaid : undefined,
+        balanceDue: isInvoice && step === 9 ? balanceDue : undefined,
+        notes: isInvoice ? undefined : isJobCard ? technicianNotes : quotationNotes,
+        terms: isInvoice
+          ? resolveDocumentTermsText("invoice", docSettings, invoiceNotes)
+          : resolveDocumentTermsText("quotation", docSettings),
+        docSettings,
+      },
+      notify
+    );
+  };
 
   const addExternalPart = () => {
     const nameToUse = isOtherPart ? customPartName.trim() : partName.trim();
@@ -3199,7 +3283,10 @@ function NewIntake(props: {
                 </button>
                 <div>
                   <button className="intake-action-button outline" onClick={() => window.print()}>
-                    <Printer size={15} />Preview Receipt
+                    <Printer size={15} />Print A4 Invoice
+                  </button>
+                  <button className="intake-action-button dark" onClick={handleDownloadCurrentPdf}>
+                    <Download size={15} />Download PDF
                   </button>
                   <button className="intake-action-button blue" onClick={createNewInvoice}>
                     <Plus size={15} />New Invoice
@@ -3241,9 +3328,9 @@ function NewIntake(props: {
             <span>Quotation Document Preview</span>
           </div>
 
-          <article className="intake-preview-paper">
+          <article className="intake-preview-paper" style={getDocumentAccentCssVars(docSettings) as any}>
             <header className="intake-paper-header" style={{ alignItems: "flex-start", paddingTop: "0px", paddingBottom: "12px", borderBottom: "2px solid #0f172a" }}>
-              <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <div className="intake-paper-brand" style={{ display: "flex", alignItems: "center", gap: "14px" }}>
                 {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
@@ -3252,21 +3339,21 @@ function NewIntake(props: {
                         : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
                     alt="Company Logo"
-                    style={{ height: "46px", width: "46px", objectFit: "contain", display: "block", borderRadius: "8px" }}
+                    style={{ height: "64px", width: "auto", maxWidth: "130px", objectFit: "contain", display: "block" }}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
                 )}
                 <div>
-                  <strong style={{ fontSize: "15px", fontWeight: 800, color: "#0f172a", display: "block", lineHeight: 1.2 }}>
+                  <strong style={{ fontFamily: "'LunaObscura', 'HS_LunaObscura', sans-serif", fontSize: "17px", fontWeight: 800, letterSpacing: "0.03em", color: "#0f172a", display: "block", lineHeight: 1.2 }}>
                     {(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}
                   </strong>
-                  <span style={{ fontSize: "10.5px", color: "#64748b", fontWeight: 500, display: "block", marginTop: "2px" }}>
+                  <span style={{ fontSize: "11.5px", color: "#475569", fontWeight: 500, display: "block", marginTop: "3px" }}>
                     {docSettings?.facilitySubtitle || docSettings?.address || "Automotive Care & Diagnostics Center"}
                   </span>
                   {(docSettings?.phone || docSettings?.email || docSettings?.crNumber) && (
-                    <small style={{ fontSize: "9px", color: "#94a3b8", display: "block", marginTop: "2px" }}>
+                    <small style={{ fontSize: "10px", color: "#64748b", display: "block", marginTop: "2px" }}>
                       {[
                         docSettings?.phone ? `Tel: ${docSettings.phone}` : null,
                         docSettings?.email ? `Email: ${docSettings.email}` : null,
@@ -3474,32 +3561,29 @@ function NewIntake(props: {
               </div>
             )}
 
-            {step !== 8 && <section className="intake-paper-notes">
-              <h3>Notes</h3>
-              {step === 7 ? (
-                <>
-                  <p>{repairStatus === "Completed" ? "Repair work has been completed." : "Repair work is in progress."}</p>
-                  <p>{vehicleReady.startsWith("Yes") ? "Vehicle checked and ready for pickup." : "Vehicle is not ready for pickup."}</p>
-                  {technicianNotes && <p>{technicianNotes}</p>}
-                </>
-              ) : documentType === "Quotation" ? (
-                <>
-                  <p style={{ whiteSpace: "pre-line" }}>{docSettings?.quotationFooterNotes || "This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization."}</p>
-                  <p>Valid until {formatDate(quotationValidUntil)} ({quoteValidityDays} days).</p>
-                </>
-              ) : (
-                <>
-                  <p style={{ whiteSpace: "pre-line" }}>{docSettings?.quotationFooterNotes || "This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization."}</p>
-                  <p>Approved work will be carried out as per customer confirmation.</p>
-                </>
-              )}
-              {quotationNotes && <p>{quotationNotes}</p>}
-              <p>Job status: {form.status || "—"}</p>
-              {form.mechanic && <p>Assigned mechanic: {form.mechanic}</p>}
-              {form.notes && <p>Internal notes: {form.notes}</p>}
-              {vehicle.notes && <p>Vehicle notes: {vehicle.notes}</p>}
-            </section>}
-            {step >= 8 && invoicePreviewTab === "Invoice Preview" && step !== 9 && <section className="intake-paper-notes"><h3>Notes</h3><p>{invoiceNotes || "—"}</p></section>}
+            {step !== 8 && (
+              <section className="intake-paper-notes">
+                <h3>{step === 7 ? "Notes" : "Terms & Conditions"}</h3>
+                {step === 7 ? (
+                  <>
+                    <p>{repairStatus === "Completed" ? "Repair work has been completed." : "Repair work is in progress."}</p>
+                    <p>{vehicleReady.startsWith("Yes") ? "Vehicle checked and ready for pickup." : "Vehicle is not ready for pickup."}</p>
+                    {technicianNotes && <p>{technicianNotes}</p>}
+                  </>
+                ) : (
+                  <p style={{ whiteSpace: "pre-line" }}>
+                    {resolveDocumentTermsText("quotation", docSettings)}
+                  </p>
+                )}
+                {quotationNotes && <p>{quotationNotes}</p>}
+              </section>
+            )}
+            {step >= 8 && invoicePreviewTab === "Invoice Preview" && step !== 9 && resolveDocumentTermsText("invoice", docSettings, invoiceNotes) && (
+              <section className="intake-paper-notes">
+                <h3>Terms &amp; Conditions</h3>
+                <p style={{ whiteSpace: "pre-line" }}>{resolveDocumentTermsText("invoice", docSettings, invoiceNotes)}</p>
+              </section>
+            )}
 
             {step !== 8 && docSettings?.showSignatureLine !== false && (
               <div className="intake-paper-signature">
@@ -3508,6 +3592,12 @@ function NewIntake(props: {
                 <small>Date: __________________</small>
               </div>
             )}
+
+            <CleanA4Footer
+              docSettings={docSettings}
+              documentTitle={step >= 8 ? "Invoice" : step === 7 ? "Job Card" : "Quotation"}
+              documentNumber={step >= 8 ? invoiceNumber : step === 7 ? (form.workOrder || "WO") : quoteNumber}
+            />
           </article>
 
           <div className="intake-preview-controls no-print" aria-hidden="true">
@@ -3526,7 +3616,15 @@ function NewIntake(props: {
           <div className="intake-preview-actions no-print">
             <button className="blue" onClick={() => window.print()}>
               <Printer size={16} />
-              Print Quotation
+              {step >= 8 ? "Print A4 Invoice" : step === 7 ? "Print Job Card" : "Print A4 Quotation"}
+            </button>
+            <button
+              className="dark"
+              onClick={handleDownloadCurrentPdf}
+              style={{ background: "#0f172a", color: "#ffffff", border: 0 }}
+            >
+              <Download size={16} />
+              Download PDF
             </button>
             <button
               className="orange"

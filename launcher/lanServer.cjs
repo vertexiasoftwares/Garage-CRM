@@ -137,11 +137,16 @@ function checkExistingServer(port) {
         try {
           const parsed = JSON.parse(data);
           if (parsed && parsed.app === 'garage-crm') {
-            resolve({ isRunning: true, isGarage: true, data: parsed });
+            resolve({
+              isRunning: true,
+              isGarage: true,
+              hasUi: parsed.hasUi === true,
+              data: parsed,
+            });
             return;
           }
         } catch (_) {}
-        resolve({ isRunning: true, isGarage: false });
+        resolve({ isRunning: true, isGarage: false, hasUi: false });
       });
     });
 
@@ -211,11 +216,13 @@ function createLanServer(options = {}) {
 
     // Endpoint: /launcher-info (Health & duplicate detection)
     if (parsedUrl.pathname === '/launcher-info') {
+      const hasUi = fs.existsSync(path.join(distRoot, 'index.html'));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
         app: 'garage-crm',
         name: 'Garage CRM Suite',
         status: 'running',
+        hasUi,
         lanIp,
         port,
         pid: process.pid,
@@ -309,9 +316,9 @@ async function startLauncher(options = {}) {
   const lanIp = getActiveLanIpv4();
   const requestedPort = options.port || DEFAULT_PORT;
 
-  // 1. Check if server is already running
+  // 1. Check if server is already running with valid UI
   const probe = await checkExistingServer(requestedPort);
-  if (probe.isRunning && probe.isGarage) {
+  if (probe.isRunning && probe.isGarage && probe.hasUi) {
     const activeUrl = `http://${lanIp}:${requestedPort}/`;
     console.log(`[LAUNCHER] Garage CRM is already running on port ${requestedPort}.`);
     console.log(`[LAUNCHER] Redirecting to active instance at: ${activeUrl}`);
@@ -319,10 +326,10 @@ async function startLauncher(options = {}) {
     return { alreadyRunning: true, url: activeUrl };
   }
 
-  // 2. Select port (handle conflict if non-Garage process holds 8080)
+  // 2. Select port (handle conflict if external or stale process holds 8080)
   let targetPort = requestedPort;
-  if (probe.isRunning && !probe.isGarage) {
-    console.warn(`[LAUNCHER] ⚠️ Port ${requestedPort} is occupied by an external application. Falling back to port ${FALLBACK_PORT}.`);
+  if (probe.isRunning) {
+    console.warn(`[LAUNCHER] ⚠️ Port ${requestedPort} is occupied by another or stale process. Falling back to port ${FALLBACK_PORT}.`);
     targetPort = FALLBACK_PORT;
   }
 

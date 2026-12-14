@@ -97,12 +97,50 @@ export const authService = {
     return null;
   },
 
+  isTokenValid(token: string | null): boolean {
+    if (!token || typeof token !== 'string') return false;
+    const parts = token.trim().split('.');
+    if (parts.length !== 3) return false;
+    try {
+      let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4) base64 += '=';
+      const payload = JSON.parse(atob(base64));
+      if (payload?.exp && payload.exp < Math.floor(Date.now() / 1000)) {
+        return false;
+      }
+      return Boolean(payload?.sub && payload?.databaseName);
+    } catch (_) {
+      return false;
+    }
+  },
+
+  hasValidToken(): boolean {
+    return this.isTokenValid(this.getToken());
+  },
+
   getCurrentUser(): AuthUser | null {
+    const isDesktop = typeof window !== 'undefined' && Boolean((window as any).desktopApp);
     try {
       const remote = sessionStorage.getItem(REMOTE_SESSION_KEY) || localStorage.getItem(REMOTE_SESSION_KEY);
-      if (remote) return JSON.parse(remote);
+      if (remote) {
+        if (!this.hasValidToken()) {
+          sessionStorage.removeItem(REMOTE_SESSION_KEY);
+          localStorage.removeItem(REMOTE_SESSION_KEY);
+          sessionStorage.removeItem(REMOTE_TOKEN_KEY);
+          localStorage.removeItem(REMOTE_TOKEN_KEY);
+          return null;
+        }
+        return JSON.parse(remote);
+      }
       const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        if (!isDesktop && !this.hasValidToken()) {
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(TOKEN_KEY);
+          return null;
+        }
+        return JSON.parse(raw);
+      }
     } catch (_) {}
     return null;
   },
@@ -155,7 +193,8 @@ export const authService = {
       return data.user;
     } catch (err: any) {
       const isFetchErr = String(err?.message || '').toLowerCase().includes('failed to fetch') || err?.name === 'TypeError';
-      if (isFetchErr) {
+      const isDesktop = typeof window !== 'undefined' && Boolean((window as any).desktopApp);
+      if (isFetchErr && isDesktop) {
         try {
           const cachedRegRaw = localStorage.getItem('garage_registration_cache');
           const cachedSessionRaw = localStorage.getItem(SESSION_KEY);
@@ -246,7 +285,8 @@ export const authService = {
       return { user: remoteUser, settings: data.settings };
     } catch (err: any) {
       const isFetchErr = String(err?.message || '').toLowerCase().includes('failed to fetch') || err?.name === 'TypeError';
-      if (isFetchErr) {
+      const isDesktop = typeof window !== 'undefined' && Boolean((window as any).desktopApp);
+      if (isFetchErr && isDesktop) {
         throw new Error('Cloud connection is initializing. Please wait a moment and try again.');
       }
       throw err;
@@ -364,7 +404,10 @@ export const authService = {
   },
 
   async getUsers(): Promise<AuthUser[]> {
-    const res = await fetch(`${API_BASE}/auth/users`);
+    const token = this.getToken();
+    const res = await fetch(`${API_BASE}/auth/users`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed fetching staff users.');
     const list = data.data || [];
@@ -384,9 +427,13 @@ export const authService = {
     phone?: string;
     email?: string;
   }): Promise<AuthUser> {
+    const token = this.getToken();
     const res = await fetch(`${API_BASE}/auth/users`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
@@ -406,9 +453,13 @@ export const authService = {
       email?: string;
     }
   ): Promise<AuthUser> {
+    const token = this.getToken();
     const res = await fetch(`${API_BASE}/auth/users/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
@@ -417,8 +468,10 @@ export const authService = {
   },
 
   async deleteUser(id: string): Promise<void> {
+    const token = this.getToken();
     const res = await fetch(`${API_BASE}/auth/users/${id}`, {
       method: 'DELETE',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed deleting user.');

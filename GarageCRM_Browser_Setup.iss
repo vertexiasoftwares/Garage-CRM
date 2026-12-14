@@ -80,6 +80,22 @@ Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Vert
 var
   PublisherLabel: TNewStaticText;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  Exec('taskkill.exe', '/F /IM "Vertexia Garage CRM.exe" /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(
+    'powershell.exe',
+    '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process -Filter \"Name=''node.exe''\" | Where-Object { $_.ExecutablePath -like ''*Vertexia Garage CRM Browser*'' -or $_.CommandLine -like ''*lanServer.cjs*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  );
+end;
+
 procedure InitializeWizard;
 begin
   PublisherLabel := TNewStaticText.Create(WizardForm);

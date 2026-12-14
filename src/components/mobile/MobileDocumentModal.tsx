@@ -3,12 +3,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   Download,
+  Printer,
   CheckCircle2,
   Car,
   User,
   Wrench,
   ShieldCheck,
 } from 'lucide-react';
+import { downloadA4DocumentPdf, readStoredDocSettings, resolveDocumentTermsText } from '../../utils/documentPdf';
+import CleanA4Footer from '../CleanA4Footer';
 
 export type DocType = 'jobcard' | 'invoice' | 'quotation' | 'gatepass';
 
@@ -31,12 +34,13 @@ export const MobileDocumentModal: React.FC<MobileDocumentModalProps> = ({
 }) => {
   if (!isOpen || !data) return null;
 
-  const garageName = docSettings?.garageName || 'GARAGE WORKSPACE';
-  const logoUrl = docSettings?.logoUrl || '/Garage-crm-logo-light.png';
-  const commercialReg = docSettings?.commercialReg || 'CR-98412-QA';
-  const phone = docSettings?.phone || '+974 4455 6677';
-  const email = docSettings?.email || 'service@garageworkspace.qa';
-  const address = docSettings?.address || docSettings?.facilitySubtitle || 'Premier Automotive Care & Diagnostics, Doha, Qatar';
+  const resolvedSettings = docSettings || readStoredDocSettings();
+  const garageName = resolvedSettings?.garageName || 'Garage Workshop';
+  const logoUrl = resolvedSettings?.logoUrl || '/Garage-crm-logo.png';
+  const commercialReg = resolvedSettings?.crNumber || resolvedSettings?.commercialReg || '';
+  const phone = resolvedSettings?.phone || '';
+  const email = resolvedSettings?.email || '';
+  const address = [resolvedSettings?.address, resolvedSettings?.city, resolvedSettings?.country].filter(Boolean).join(', ') || resolvedSettings?.facilitySubtitle || '';
 
   const woNumber = data?.workOrderId || data?.id || 'WO-00005';
   const cleanId = String(woNumber).replace(/^WO-?/, '');
@@ -101,6 +105,86 @@ export const MobileDocumentModal: React.FC<MobileDocumentModalProps> = ({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = () => {
+    const items =
+      type === 'gatepass'
+        ? [
+            {
+              description: 'Work Order Service & Repairs Completed',
+              subtext: `${data?.service || 'General Service / Repair'} - Quality inspected`,
+              qty: 1,
+              total: 0,
+              statusText: 'VERIFIED & PASSED',
+            },
+            {
+              description: 'Invoice & Accounting Clearance',
+              subtext: `Total Amount: ${currency} ${totalAmount.toFixed(2)} · Billing cleared`,
+              qty: 1,
+              total: 0,
+              statusText: 'CLEARED',
+            },
+            {
+              description: 'Vehicle Key & Documents Handover',
+              subtext: 'Authorized for release from workshop premises',
+              qty: 1,
+              total: 0,
+              statusText: 'RELEASED',
+            },
+          ]
+        : [
+            ...parts.map((p: any) => {
+              const qty = Number(p.qty ?? p.quantity) || 1;
+              const tot = Number(p.total ?? (p.originalPrice || p.unit || 0) * qty) || 0;
+              return {
+                description: p.desc || p.name || 'Part Item',
+                qty,
+                unitPrice: qty > 0 ? tot / qty : tot,
+                total: tot,
+              };
+            }),
+            ...labour.map((l: any) => {
+              const amt = Number(l.total ?? l.amount) || 0;
+              return {
+                description: l.desc || l.service || 'Labour Charge',
+                subtext: l.mechanic || mechanic,
+                qty: 1,
+                unitPrice: amt,
+                total: amt,
+              };
+            }),
+          ];
+
+    downloadA4DocumentPdf({
+      type,
+      documentNumber: meta.number,
+      date: dateStr,
+      workOrderNumber: woNumber,
+      status: data?.status || (type === 'gatepass' ? 'Authorized for Exit' : 'Active'),
+      currency,
+      customer: {
+        name: customerName,
+        phone: customerPhone,
+        address,
+      },
+      vehicle: {
+        name: vehicleName,
+        plate: plateNumber,
+        year: vehicleYear,
+      },
+      advisor,
+      mechanic,
+      scopeOrComplaint: complaints,
+      items,
+      subtotal: totalAmount,
+      taxRate: 0,
+      taxAmount: 0,
+      total: totalAmount,
+      notes: type === 'jobcard' ? (technicianNotes || undefined) : undefined,
+      terms: resolveDocumentTermsText(type, resolvedSettings),
+      docSettings: resolvedSettings,
+    });
   };
 
   return (
@@ -174,7 +258,15 @@ export const MobileDocumentModal: React.FC<MobileDocumentModalProps> = ({
               <button
                 onClick={handlePrint}
                 className="mobile-back-btn"
-                title="Download / Print"
+                title="Print A4"
+                style={{ color: '#0f172a' }}
+              >
+                <Printer size={18} />
+              </button>
+              <button
+                onClick={handleDownloadPdf}
+                className="mobile-back-btn"
+                title="Download A4 PDF"
                 style={{ color: '#0f172a' }}
               >
                 <Download size={18} />
@@ -509,11 +601,15 @@ export const MobileDocumentModal: React.FC<MobileDocumentModalProps> = ({
                 </div>
               )}
 
-              {/* Official Terms & Warranty Footer */}
-              <div className="mobile-doc-terms" style={{ fontSize: '10px', color: '#64748b', lineHeight: 1.4, borderTop: '1px solid #f1f5f9', paddingTop: '8px' }}>
-                <div>• {type === 'gatepass' ? (docSettings?.gatePassDisclaimer || 'The vehicle has passed safety verification inspection and is authorized for release from workshop bays.') : (docSettings?.invoiceFooterNotes || 'All repairs carry a 30-day or 1,000 KM workshop warranty from release date.')}</div>
-                <div>• Generated via official Garage Workspace CRM. Valid without physical stamp when electronic verification is enabled.</div>
-              </div>
+              {/* Official Terms & Warranty Footer (From Settings) */}
+              {resolveDocumentTermsText(type, docSettings) && (
+                <div className="mobile-doc-terms" style={{ fontSize: '10px', color: '#475569', lineHeight: 1.45, borderTop: '1px solid #f1f5f9', paddingTop: '8px', whiteSpace: 'pre-line' }}>
+                  <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>
+                    {type === 'gatepass' ? 'Gate Clearance Terms' : 'Terms & Conditions'}
+                  </div>
+                  <div>{resolveDocumentTermsText(type, docSettings)}</div>
+                </div>
+              )}
 
               {/* Dual Signature Lines */}
               <div
@@ -534,6 +630,13 @@ export const MobileDocumentModal: React.FC<MobileDocumentModalProps> = ({
                   <span style={{ fontSize: '9.5px', color: '#64748b' }}>Customer Signature / Release</span>
                 </div>
               </div>
+
+              <CleanA4Footer
+                variant="mobile-preview"
+                docSettings={resolvedSettings}
+                documentTitle={type === 'gatepass' ? 'Gate Pass' : type === 'quotation' ? 'Quotation' : type === 'jobcard' ? 'Job Card' : 'Invoice'}
+                documentNumber={meta.number}
+              />
             </div>
           </div>
 
@@ -550,7 +653,7 @@ export const MobileDocumentModal: React.FC<MobileDocumentModalProps> = ({
             }}
           >
             <button
-              onClick={handlePrint}
+              onClick={handleDownloadPdf}
               className="mobile-btn-primary"
               style={{
                 flex: 1,

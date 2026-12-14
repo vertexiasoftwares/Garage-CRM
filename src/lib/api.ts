@@ -46,11 +46,20 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     const json = await response.json();
 
     if (!response.ok) {
-      if (response.status === 401 && (json.code === 'AUTH_TOKEN_EXPIRED' || json.code === 'AUTH_INVALID_TOKEN')) {
+      if (
+        response.status === 401 &&
+        (json.code === 'AUTH_TOKEN_EXPIRED' ||
+          json.code === 'AUTH_INVALID_TOKEN' ||
+          json.code === 'AUTH_REQUIRED')
+      ) {
         try {
           sessionStorage.removeItem('garage_crm_remote_token_v1');
           localStorage.removeItem('garage_crm_remote_token_v1');
           localStorage.removeItem('garage_crm_token_v1');
+          sessionStorage.removeItem('garage_crm_remote_user_v1');
+          localStorage.removeItem('garage_crm_remote_user_v1');
+          localStorage.removeItem('garage_crm_user_session_v1');
+          window.dispatchEvent(new CustomEvent('garage-auth-changed', { detail: null }));
         } catch (_) {}
       }
       throw new Error(json.message || `Request failed with status ${response.status}`);

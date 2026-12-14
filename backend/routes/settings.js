@@ -8,7 +8,7 @@ const { requireRole } = require('../middleware/authMiddleware');
 // GET /api/settings - Fetch workshop settings from active tenant database
 router.get('/', async (req, res) => {
   try {
-    let settingsDoc = await Setting.findOne();
+    let settingsDoc = await Setting.findOne().sort({ updatedAt: -1, createdAt: -1 });
 
     if (!settingsDoc) {
       // If no settings exist yet in this database, prefill with registered business info
@@ -41,8 +41,13 @@ router.get('/', async (req, res) => {
         quotationFooterNotes: 'This quotation is valid for 15 days from the date of issue. All estimates are subject to final physical inspection. Work will commence upon customer authorization.',
         invoiceFooterNotes: `Thank you for choosing ${reg.businessName || 'our workshop'}. All repairs carry workshop warranty.`,
         gatePassDisclaimer: 'The vehicle has passed safety verification inspection and is authorized for release from workshop bays.',
+        showQrOnPrint: true,
+        footerQrCodeUrl: '',
+        footerQrLabel: 'Pay online',
+        footerBottomText: '',
+        brandColor: '#ff631c',
         printerMode: 'windows',
-        paperSize: '80mm',
+        paperSize: 'A4',
         autoPrint: true,
       };
 
@@ -69,15 +74,22 @@ router.post('/', requireRole(['owner', 'manager']), async (req, res) => {
   try {
     const { settings = {}, services = [] } = req.body;
 
+    const cleanSettings = { ...settings };
+    delete cleanSettings._id;
+    delete cleanSettings.__v;
+    delete cleanSettings.createdAt;
+    delete cleanSettings.updatedAt;
+
     const payload = {
-      ...settings,
+      ...cleanSettings,
       servicesCatalog: Array.isArray(services) ? services : [],
     };
 
+    const existingDoc = await Setting.findOne().sort({ updatedAt: -1, createdAt: -1 });
     const updatedDoc = await Setting.findOneAndUpdate(
-      {},
+      existingDoc ? { _id: existingDoc._id } : {},
       { $set: payload },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, new: true, setDefaultsOnInsert: true, strict: false }
     );
 
     // Sync workshop name and logo to MongoDB Atlas Central Directory so other PCs/laptops get it

@@ -27,6 +27,7 @@ import { CustomDropdown } from "./CustomDropdown";
 import { authService } from "../services/authService";
 import { settingsApi } from "../lib/api";
 import type { ReceiptData } from "../utils/thermalPrinter";
+import { DEFAULT_CRM_BRAND_COLOR, extractBrandColorFromImage } from "../utils/documentPdf";
 
 export interface GarageSettings {
   // Workshop Profile
@@ -45,6 +46,7 @@ export interface GarageSettings {
   currency: string;
   operatingHours: string;
   logoUrl: string;
+  brandColor?: string;
 
   // Invoicing & Tax
   taxRate: number;
@@ -60,6 +62,10 @@ export interface GarageSettings {
   quotationFooterNotes: string;
   invoiceFooterNotes: string;
   gatePassDisclaimer: string;
+  showQrOnPrint?: boolean;
+  footerQrCodeUrl?: string;
+  footerQrLabel?: string;
+  footerBottomText?: string;
 
   // Hardware & Receipt / Document Printer (Tested Standard from Pharmacy POS)
   printerMode?: "demo" | "windows";
@@ -110,6 +116,7 @@ export const defaultSettings: GarageSettings = {
   currency: "USD",
   operatingHours: "Sat – Thu: 8:00 AM – 8:00 PM (Friday Closed)",
   logoUrl: "Garage-crm-logo.png",
+  brandColor: DEFAULT_CRM_BRAND_COLOR,
 
   taxRate: 0,
   invoicePrefix: "INV-",
@@ -127,10 +134,14 @@ export const defaultSettings: GarageSettings = {
     "Thank you for choosing Auto Care & Service Hub. All parts and services carry an official 30-day workshop warranty. Payment is due upon delivery.",
   gatePassDisclaimer:
     "The vehicle has passed safety verification inspection and is authorized for release from workshop bays.",
+  showQrOnPrint: true,
+  footerQrCodeUrl: "",
+  footerQrLabel: "Pay online",
+  footerBottomText: "",
 
-  // Printer Defaults (Ported from Pharmacy POS)
+  // Printer Defaults
   printerMode: "windows",
-  paperSize: "80mm",
+  paperSize: "A4",
   printerName: "",
   autoPrint: true,
 
@@ -273,7 +284,7 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
         receipt: sampleReceipt,
         settings: {
           printerMode: settings.printerMode || "windows",
-          paperSize: settings.paperSize || "80mm",
+          paperSize: settings.paperSize || "A4",
           printerName: settings.printerName || "",
           autoPrint: true,
         },
@@ -295,14 +306,17 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
 
   // Load persisted settings on mount
   useEffect(() => {
+    const isRemote = authService.isRemoteSession();
     try {
-      const saved = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      const saved = isRemote
+        ? (sessionStorage.getItem('garage_crm_remote_settings_v1') || localStorage.getItem('garage_crm_remote_settings_v1'))
+        : localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         setSettings((prev) => ({ ...prev, ...parsed }));
       }
     } catch (e) {
-      console.warn("Could not load settings from localStorage:", e);
+      console.warn("Could not load settings from storage:", e);
     }
 
     try {
@@ -320,17 +334,47 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
     // Authoritative Cloud Sync: Fetch settings from MongoDB Atlas
     settingsApi
       .get()
-      .then((res) => {
+      .then(async (res) => {
         if (res && res.success && res.settings) {
-          setSettings((prev) => ({ ...prev, ...res.settings }));
-          if (authService.isRemoteSession()) {
-            sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(res.settings));
-          } else {
-            localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(res.settings));
-            if (Array.isArray(res.services) && res.services.length > 0) {
-              setServices(res.services);
+          const remoteData = { ...res.settings };
+          let detectedFromCustomLogo: string | undefined;
+          const rawLogo = remoteData.logoUrl;
+          if (rawLogo && !String(rawLogo).includes('Garage-crm-logo') && (!remoteData.brandColor || remoteData.brandColor === DEFAULT_CRM_BRAND_COLOR)) {
+            detectedFromCustomLogo = await extractBrandColorFromImage(rawLogo);
+          }
+
+          setSettings((prev) => {
+            const merged = {
+              ...prev,
+              ...remoteData,
+              // Preserve local values if DB document has not defined these fields yet
+              footerQrCodeUrl: remoteData.footerQrCodeUrl !== undefined ? remoteData.footerQrCodeUrl : prev.footerQrCodeUrl,
+              footerQrLabel: remoteData.footerQrLabel !== undefined ? remoteData.footerQrLabel : prev.footerQrLabel,
+              footerBottomText: remoteData.footerBottomText !== undefined ? remoteData.footerBottomText : prev.footerBottomText,
+              showQrOnPrint: remoteData.showQrOnPrint !== undefined ? remoteData.showQrOnPrint : prev.showQrOnPrint,
+              brandColor:
+                remoteData.brandColor && remoteData.brandColor !== DEFAULT_CRM_BRAND_COLOR
+                  ? remoteData.brandColor
+                  : detectedFromCustomLogo || (prev.brandColor && prev.brandColor !== DEFAULT_CRM_BRAND_COLOR ? prev.brandColor : remoteData.brandColor || DEFAULT_CRM_BRAND_COLOR),
+            };
+            try {
+              if (authService.isRemoteSession()) {
+                sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(merged));
+                if (localStorage.getItem('garage_crm_remote_user_v1') || localStorage.getItem('garage_crm_remote_settings_v1')) {
+                  localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(merged));
+                }
+              } else {
+                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+              }
+              window.dispatchEvent(new CustomEvent("garage-settings-updated", { detail: merged }));
+            } catch (_) {}
+            return merged;
+          });
+          if (Array.isArray(res.services) && res.services.length > 0) {
+            setServices(res.services);
+            try {
               localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(res.services));
-            }
+            } catch (_) {}
           }
         }
       })
@@ -433,8 +477,24 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
       const dataUrl = loadEvt.target?.result as string;
       if (dataUrl) {
         const optimizedUrl = await compressLogoDataUrl(dataUrl, file.type);
-        handleChange("logoUrl", optimizedUrl);
-        notify("Logo preview updated! Click 'Save Changes' to save permanently.");
+        const detectedColor = await extractBrandColorFromImage(optimizedUrl);
+        setSettings((prev) => {
+          const next = { ...prev, logoUrl: optimizedUrl, brandColor: detectedColor };
+          try {
+            if (authService.isRemoteSession()) {
+              sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+              if (localStorage.getItem('garage_crm_remote_user_v1')) {
+                localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+              }
+            } else {
+              localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+            }
+            window.dispatchEvent(new CustomEvent("garage-settings-updated", { detail: next }));
+          } catch (_) {}
+          return next;
+        });
+        setSaveSuccess(false);
+        notify(`Logo & highlight color (${detectedColor.toUpperCase()}) updated! Click 'Save Changes' to save permanently.`);
       }
     };
     reader.readAsDataURL(file);
@@ -443,8 +503,103 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
   };
 
   const handleResetLogo = () => {
-    handleChange("logoUrl", "Garage-crm-logo.png");
-    notify("Company logo reset to default. Click 'Save Changes' to save permanently.");
+    setSettings((prev) => {
+      const next = { ...prev, logoUrl: "Garage-crm-logo.png", brandColor: DEFAULT_CRM_BRAND_COLOR };
+      try {
+        if (authService.isRemoteSession()) {
+          sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+          if (localStorage.getItem('garage_crm_remote_user_v1')) {
+            localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(next));
+          }
+        } else {
+          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+        }
+        window.dispatchEvent(new CustomEvent("garage-settings-updated", { detail: next }));
+      } catch (_) {}
+      return next;
+    });
+    setSaveSuccess(false);
+    notify("Company logo and orange CRM highlight color restored. Click 'Save Changes' to save permanently.");
+  };
+
+  const compressQrDataUrl = (rawDataUrl: string, fileType: string): Promise<string> => {
+    if (fileType === "image/svg+xml" || rawDataUrl.length <= 85000) {
+      return Promise.resolve(rawDataUrl);
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 240;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const pngOut = canvas.toDataURL("image/png");
+        if (pngOut.length <= 85000) {
+          resolve(pngOut);
+          return;
+        }
+        const webpOut = canvas.toDataURL("image/webp", 0.9);
+        resolve(webpOut.startsWith("data:image/webp") && webpOut.length < rawDataUrl.length ? webpOut : pngOut);
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    });
+  };
+
+  const handleQrUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const isImageExt = /\.(png|jpe?g|svg|webp|gif|bmp|ico|avif|tiff?)$/i.test(file.name || "");
+    if (!file.type.startsWith("image/") && !isImageExt) {
+      notify("Please select a valid image file for QR code (PNG, JPG, SVG, WebP, etc.).");
+      return;
+    }
+
+    if (file.size > 4 * 1024 * 1024) {
+      notify("QR image is too large. Please select an image under 4 MB.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async (loadEvt) => {
+      const dataUrl = loadEvt.target?.result as string;
+      if (dataUrl) {
+        const optimizedQr = await compressQrDataUrl(dataUrl, file.type);
+        handleChange("footerQrCodeUrl", optimizedQr);
+        if (settings.showQrOnPrint === false) {
+          handleChange("showQrOnPrint", true);
+        }
+        notify("QR code image updated! Click 'Save Changes' to save permanently.");
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const handleRemoveQr = () => {
+    handleChange("footerQrCodeUrl", "");
+    notify("QR code removed. Click 'Save Changes' to save permanently.");
   };
 
   // Security Verification Modal State (Settings require user password to save or reset)
@@ -492,32 +647,43 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
       // Password verified successfully!
       if (pendingAction === 'save') {
         setIsSaving(true);
-        if (authService.isRemoteSession()) {
-          sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(settings));
-          if (localStorage.getItem('garage_crm_remote_user_v1')) {
-            localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(settings));
-          }
-        } else {
-          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-          localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(services));
-        }
+        const payloadSettings: any = { ...settings };
+        delete payloadSettings._id;
+        delete payloadSettings.__v;
+        delete payloadSettings.createdAt;
+        delete payloadSettings.updatedAt;
 
-        window.dispatchEvent(
-          new CustomEvent("garage-settings-updated", { detail: settings })
-        );
-
-        // Sync to Cloud MongoDB Atlas so all PCs and laptops share the exact same settings and logo
+        // Sync to Cloud MongoDB Atlas so all PCs and restarts retain exact QR, footer & workshop settings
+        let persistedSettings: any = payloadSettings;
         try {
-          await settingsApi.save(settings, services);
+          const saveRes: any = await settingsApi.save(payloadSettings, services);
+          if (saveRes?.settings) {
+            persistedSettings = { ...defaultSettings, ...payloadSettings, ...saveRes.settings };
+          }
         } catch (cloudErr: any) {
           setIsSaving(false);
           setSecurityError(
             cloudErr?.message ||
-              'Failed to sync settings to cloud database. Please try a smaller logo image or check your connection.'
+              'Failed to sync settings to cloud database. Please try a smaller logo or QR image or check your connection.'
           );
           notify('Failed to save settings to cloud database.');
           return;
         }
+
+        setSettings(persistedSettings);
+        if (authService.isRemoteSession()) {
+          sessionStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(persistedSettings));
+          if (localStorage.getItem('garage_crm_remote_user_v1')) {
+            localStorage.setItem('garage_crm_remote_settings_v1', JSON.stringify(persistedSettings));
+          }
+        } else {
+          localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(persistedSettings));
+          localStorage.setItem(SERVICES_STORAGE_KEY, JSON.stringify(services));
+        }
+
+        window.dispatchEvent(
+          new CustomEvent("garage-settings-updated", { detail: persistedSettings })
+        );
 
         setSaveSuccess(true);
         notify("Workshop settings verified and synced to cloud successfully.");
@@ -1187,6 +1353,39 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                       outline: "none",
                     }}
                   />
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#52647f" }}>
+                      Document Highlight Color:
+                    </span>
+                    <input
+                      type="color"
+                      value={settings.brandColor || DEFAULT_CRM_BRAND_COLOR}
+                      onChange={(e) => handleChange("brandColor", e.target.value)}
+                      title="Auto-detected from logo (click to customize)"
+                      style={{
+                        width: "28px",
+                        height: "24px",
+                        padding: "0",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: "4px",
+                        background: "transparent",
+                        cursor: "pointer",
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: "10.5px",
+                        fontWeight: 700,
+                        color: "#334155",
+                        fontFamily: "monospace",
+                      }}
+                    >
+                      {(settings.brandColor || DEFAULT_CRM_BRAND_COLOR).toUpperCase()}
+                    </span>
+                    <span style={{ fontSize: "10px", color: "#64748b" }}>
+                      (Auto-matches logo)
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1608,6 +1807,166 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                 />
               </div>
             </div>
+
+            {/* Document Bottom QR Code & Editable Footer Payment Text */}
+            <div
+              style={{
+                marginTop: "20px",
+                padding: "16px",
+                background: "#f8fafc",
+                borderRadius: "8px",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+                <div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+                    Document Bottom QR Code &amp; Payment / Footer Text
+                  </div>
+                  <div style={{ fontSize: "11px", color: "#64748b" }}>
+                    Displayed cleanly at the bottom of every Invoice, Quotation, Gate Pass, and POS Receipt.
+                  </div>
+                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12px" }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.showQrOnPrint !== false}
+                    onChange={(e) => handleChange("showQrOnPrint", e.target.checked)}
+                    style={{ accentColor: "#ff631c", width: "16px", height: "16px" }}
+                  />
+                  <span style={{ fontWeight: 600, color: "#1e293b" }}>
+                    Show QR &amp; Bottom Section on Documents
+                  </span>
+                </label>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "18px", alignItems: "start" }}>
+                {/* QR Image Upload + Label */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "8px", minWidth: "180px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <div
+                      style={{
+                        width: "76px",
+                        height: "76px",
+                        borderRadius: "8px",
+                        border: "1px dashed #cbd5e1",
+                        background: "#ffffff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        overflow: "hidden",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {settings.footerQrCodeUrl ? (
+                        <img
+                          src={settings.footerQrCodeUrl}
+                          alt="Footer QR"
+                          style={{ width: "100%", height: "100%", objectFit: "contain", padding: "4px" }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: "10px", color: "#94a3b8", textAlign: "center", padding: "6px" }}>
+                          No QR
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "6px 10px",
+                          background: "#0f172a",
+                          color: "#ffffff",
+                          borderRadius: "6px",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Upload size={13} />
+                        <span>{settings.footerQrCodeUrl ? "Change QR" : "Upload QR"}</span>
+                        <input
+                          type="file"
+                          accept="image/*,.svg,.png,.jpg,.jpeg,.webp,.gif,.bmp,.ico"
+                          onChange={handleQrUpload}
+                          style={{ display: "none" }}
+                        />
+                      </label>
+                      {settings.footerQrCodeUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveQr}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "5px",
+                            padding: "5px 10px",
+                            background: "#fee2e2",
+                            color: "#b91c1c",
+                            border: "1px solid #fecaca",
+                            borderRadius: "6px",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Remove QR
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "4px" }}>
+                      QR Caption Text
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.footerQrLabel ?? "Pay online"}
+                      onChange={(e) => handleChange("footerQrLabel", e.target.value)}
+                      placeholder="e.g. Pay online"
+                      style={{
+                        width: "100%",
+                        padding: "6px 8px",
+                        border: "1px solid #dfe5ee",
+                        borderRadius: "6px",
+                        fontSize: "12px",
+                        color: "#1e293b",
+                        background: "#ffffff",
+                        outline: "none",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Editable Multi-line Footer Text */}
+                <div>
+                  <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
+                    Bottom Payment / Bank / Custom Footer Text (Editable)
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={settings.footerBottomText || ""}
+                    onChange={(e) => handleChange("footerBottomText", e.target.value)}
+                    placeholder={"Bank: Example Bank   Account No.: 12345678\nAccount Holder: Garage Name   IBAN: ...\nOr scan the QR code using your phone's camera."}
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      border: "1px solid #dfe5ee",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                      color: "#1e293b",
+                      background: "#ffffff",
+                      outline: "none",
+                      fontFamily: "inherit",
+                      lineHeight: 1.5,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Card: Hardware & Receipt / Document Printer (Tested from Pharmacy POS) */}
@@ -1653,8 +2012,8 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
             </div>
 
             <p style={{ margin: "0 0 16px 0", fontSize: "12px", color: "#64748b", lineHeight: 1.5 }}>
-              Attach and configure your physical thermal receipt printer (58mm / 80mm) or A4 office printer.
-              Works directly with Windows drivers for instant silent POS billing receipts, quotations, job cards, and invoices.
+              Configure your A4 laser/inkjet office printer (or optional thermal receipt printer).
+              Works directly with Windows drivers for A4 quotations, tax invoices, gate passes, and POS billing invoices.
             </p>
 
             <div
@@ -1696,7 +2055,7 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                   Paper Size / Document Format
                 </label>
                 <select
-                  value={settings.paperSize || "80mm"}
+                  value={settings.paperSize || "A4"}
                   onChange={(e) => handleChange("paperSize", e.target.value as "58mm" | "80mm" | "A4")}
                   style={{
                     width: "100%",
@@ -1710,12 +2069,12 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                     background: "#ffffff",
                   }}
                 >
-                  <option value="80mm">80mm Thermal Receipt (Standard Workshop Roll)</option>
+                  <option value="A4">A4 Full Sheet (Standard Laser / Inkjet — Default)</option>
+                  <option value="80mm">80mm Thermal Receipt (Workshop Roll)</option>
                   <option value="58mm">58mm Thermal Receipt (Compact Mini Roll)</option>
-                  <option value="A4">A4 Full Sheet (Standard Laser / Inkjet)</option>
                 </select>
                 <span style={{ fontSize: "10.5px", color: "#64748b" }}>
-                  Standard thermal roll size for POS counter receipts is 80mm.
+                  Standard office printer format is A4 Full Sheet (210mm × 297mm).
                 </span>
               </div>
 

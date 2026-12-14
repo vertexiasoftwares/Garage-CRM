@@ -116,7 +116,7 @@ namespace VertexiaGarageCrmBrowser
                     using (StreamReader reader = new StreamReader(stream))
                     {
                         string body = reader.ReadToEnd();
-                        return body != null && body.Contains("garage-crm");
+                        return body != null && body.Contains("garage-crm") && body.Contains("\"hasUi\":true");
                     }
                 }
             }

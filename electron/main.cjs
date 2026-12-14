@@ -399,7 +399,7 @@ ipcMain.handle('print-receipt', async (_event, payload = {}) => {
     content = '',
     htmlContent = '',
     printerName = '',
-    paperSize = '80mm',
+    paperSize = 'A4',
     autoPrint = true,
   } = payload;
 
@@ -407,10 +407,11 @@ ipcMain.handle('print-receipt', async (_event, payload = {}) => {
     return { success: false, reason: 'Content unavailable or auto print disabled' };
   }
 
+  const isA4 = paperSize === 'A4';
   const printWindow = new BrowserWindow({
     show: false,
-    width: 450,
-    height: 800,
+    width: isA4 ? 794 : 450,
+    height: isA4 ? 1123 : 800,
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -418,28 +419,35 @@ ipcMain.handle('print-receipt', async (_event, payload = {}) => {
     },
   });
 
-  const isA4 = paperSize === 'A4';
-  const pageWidth = isA4 ? '210mm' : paperSize === '58mm' ? '58mm' : '80mm';
-  const pageSize = isA4 ? 'A4' : paperSize === '58mm' ? '58mm' : 'auto';
+  const pageWidth = isA4 ? '100%' : paperSize === '58mm' ? '58mm' : '80mm';
+  const pageSize = isA4 ? 'A4 portrait' : paperSize === '58mm' ? '58mm' : 'auto';
+  const pageMargin = isA4 ? '10mm' : '0';
 
   let fullHtml = '';
   if (htmlContent) {
-    fullHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
-      * { box-sizing: border-box; }
-      body { margin: 0; padding: ${isA4 ? '10mm' : '6px'}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: ${isA4 ? '12px' : '11px'}; width: ${pageWidth}; }
-      @page { size: ${pageSize}; margin: 0; }
-    </style></head><body>${htmlContent}</body></html>`;
+    const trimmed = String(htmlContent).trim().toLowerCase();
+    if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+      fullHtml = htmlContent;
+    } else {
+      fullHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { margin: 0; padding: ${isA4 ? '0' : '6px'}; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: ${isA4 ? '12px' : '11px'}; width: ${pageWidth}; background: #ffffff; color: #0f172a; }
+        @page { size: ${pageSize}; margin: ${pageMargin}; }
+      </style></head><body>${htmlContent}</body></html>`;
+    }
   } else {
     fullHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
       * { box-sizing: border-box; }
-      body { margin: 0; padding: 10px; font-family: monospace; font-size: 12px; line-height: 1.45; width: ${pageWidth}; }
+      body { margin: 0; padding: ${isA4 ? '14px' : '10px'}; font-family: monospace; font-size: 12px; line-height: 1.45; width: ${pageWidth}; }
       pre { white-space: pre-wrap; word-break: break-word; margin: 0; font-family: inherit; }
-      @page { size: ${pageSize}; margin: 0; }
+      @page { size: ${pageSize}; margin: ${pageMargin}; }
     </style></head><body><pre>${String(content).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre></body></html>`;
   }
 
   try {
-    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fullHtml)}`);
+    const tempPrintFile = path.join(app.getPath('temp'), `print_doc_${Date.now()}.html`);
+    fs.writeFileSync(tempPrintFile, fullHtml, 'utf8');
+    await printWindow.loadFile(tempPrintFile);
     await printWindow.webContents.executeJavaScript(
       'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
     );
@@ -448,17 +456,18 @@ ipcMain.handle('print-receipt', async (_event, payload = {}) => {
       silent: true,
       printBackground: true,
       deviceName: printerName || undefined,
-      margins: { marginType: 'none' },
+      margins: { marginType: isA4 ? 'default' : 'none' },
     };
 
     const result = await new Promise((resolve, reject) => {
       printWindow.webContents.print(options, (success, failureReason) => {
         if (success) resolve(true);
-        else reject(new Error(failureReason || 'Printer did not accept the receipt'));
+        else reject(new Error(failureReason || 'Printer did not accept the document'));
       });
     });
 
     try { printWindow.close(); } catch (_) {}
+    try { fs.unlinkSync(tempPrintFile); } catch (_) {}
     return { success: result, printerName: printerName || 'default', paperSize };
   } catch (error) {
     try { printWindow.close(); } catch (_) {}
@@ -473,34 +482,31 @@ ipcMain.handle('export-pdf', async (_event, payload = {}) => {
   }
 
   try {
-    const { defaultFileName = 'Garage_Business_Performance_Report.pdf' } = payload;
+    const {
+      defaultFileName = 'Garage_Business_Performance_Report.pdf',
+      htmlContent = '',
+      documentTitle = 'Document',
+      directDownload = false,
+    } = payload;
 
-    // 1. Grab the clean HTML of the report component from the React app DOM
-    const reportHtml = await mainWindow.webContents.executeJavaScript(`
-      (() => {
-        const el = document.getElementById('printable-business-report');
-        return el ? el.outerHTML : '';
-      })()
-    `);
+    let fullHtml = '';
 
-    if (!reportHtml) {
-      return { success: false, reason: 'Report element not found in DOM' };
-    }
+    if (htmlContent) {
+      fullHtml = htmlContent;
+    } else {
+      // Grab the clean HTML of the Business Performance Report component from the React app DOM
+      const reportHtml = await mainWindow.webContents.executeJavaScript(`
+        (() => {
+          const el = document.getElementById('printable-business-report');
+          return el ? el.outerHTML : '';
+        })()
+      `);
 
-    // 2. Spawn an isolated, hidden window with PURE WHITE background (eliminates any blueish/dark shell tint)
-    const pdfWindow = new BrowserWindow({
-      show: false,
-      width: 1240,
-      height: 1754,
-      backgroundColor: '#ffffff',
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
+      if (!reportHtml) {
+        return { success: false, reason: 'Report element not found in DOM' };
+      }
 
-    // 3. Inject complete, high-fidelity A4 print styles directly so every table fits 100% without clipping
-    const fullHtml = `<!doctype html>
+      fullHtml = `<!doctype html>
 <html style="background:#ffffff !important; margin:0; padding:0;">
 <head>
   <meta charset="utf-8">
@@ -616,20 +622,37 @@ ipcMain.handle('export-pdf', async (_event, payload = {}) => {
 </head>
 <body>${reportHtml}</body>
 </html>`;
+    }
 
-    // 3. Save full HTML to temporary file to completely bypass data URL size limits
-    const tempHtmlFile = path.join(app.getPath('temp'), `business_report_${Date.now()}.html`);
+    // Spawn an isolated, hidden window with PURE WHITE background
+    const pdfWindow = new BrowserWindow({
+      show: false,
+      width: htmlContent ? 794 : 1240,
+      height: htmlContent ? 1123 : 1754,
+      backgroundColor: '#ffffff',
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    // Save full HTML to temporary file to bypass data URL size limits
+    const tempHtmlFile = path.join(app.getPath('temp'), `crm_pdf_${Date.now()}.html`);
     fs.writeFileSync(tempHtmlFile, fullHtml, 'utf8');
 
     await pdfWindow.loadFile(tempHtmlFile);
     await pdfWindow.webContents.executeJavaScript(
-      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+      `new Promise(resolve => {
+        const imgs = Array.from(document.images || []);
+        Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })))
+          .then(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      })`
     );
 
-    // 4. Generate pure binary PDF buffer with background graphics
     const pdfBuffer = await pdfWindow.webContents.printToPDF({
       printBackground: true,
       preferCSSPageSize: true,
+      pageSize: 'A4',
       landscape: false,
       margins: { marginType: 'none' },
     });
@@ -641,26 +664,42 @@ ipcMain.handle('export-pdf', async (_event, payload = {}) => {
       return { success: false, reason: 'Generated PDF buffer is empty' };
     }
 
-    // 5. Prompt user where to save the professional report
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-      title: 'Save Business Performance Report (PDF)',
-      defaultPath: defaultFileName,
-      filters: [{ name: 'PDF Documents (*.pdf)', extensions: ['pdf'] }],
-    });
+    let targetFilePath = '';
+    if (directDownload) {
+      const downloadsDir = app.getPath('downloads');
+      const parsed = path.parse(defaultFileName);
+      let candidate = path.join(downloadsDir, `${parsed.name}${parsed.ext || '.pdf'}`);
+      let counter = 1;
+      while (fs.existsSync(candidate)) {
+        candidate = path.join(downloadsDir, `${parsed.name} (${counter})${parsed.ext || '.pdf'}`);
+        counter += 1;
+      }
+      targetFilePath = candidate;
+    } else {
+      const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+        title: `Save ${documentTitle} (PDF)`,
+        defaultPath: path.join(app.getPath('downloads'), defaultFileName),
+        filters: [{ name: 'PDF Documents (*.pdf)', extensions: ['pdf'] }],
+      });
 
-    if (canceled || !filePath) {
-      return { success: false, cancelled: true };
+      if (canceled || !filePath) {
+        return { success: false, cancelled: true };
+      }
+      targetFilePath = filePath;
     }
 
-    const fs = require('fs');
-    fs.writeFileSync(filePath, pdfBuffer);
+    fs.writeFileSync(targetFilePath, pdfBuffer);
 
-    // 6. Automatically launch the generated PDF file for instant review
     try {
-      shell.openPath(filePath);
+      shell.openPath(targetFilePath);
     } catch (_) {}
 
-    return { success: true, filePath, size: pdfBuffer.length };
+    return {
+      success: true,
+      filePath: targetFilePath,
+      fileName: path.basename(targetFilePath),
+      size: pdfBuffer.length,
+    };
   } catch (err) {
     console.error('[PDF EXPORT] Error generating PDF:', err);
     return { success: false, reason: err.message };

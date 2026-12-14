@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { quotationsApi, workOrdersApi, invoicesApi } from '../../lib/api';
 import { getNextInvoiceId, commitInvoiceId } from '../../lib/sequence';
+import { downloadA4DocumentPdf, readStoredDocSettings, resolveDocumentTermsText } from '../../utils/documentPdf';
+import CleanA4Footer from '../CleanA4Footer';
 
 interface MobileQuotationProps {
   onBack: () => void;
@@ -48,14 +50,7 @@ export const MobileQuotation: React.FC<MobileQuotationProps> = ({
     return d.toISOString().split('T')[0];
   })();
 
-  const settings = (() => {
-    try {
-      const s = localStorage.getItem('garage_crm_settings_v1');
-      return s ? JSON.parse(s) : null;
-    } catch (_) {
-      return null;
-    }
-  })();
+  const settings = readStoredDocSettings();
 
   const customerName = quotationData?.customerName || quotationData?.customer || 'Ali Hassan';
   const customerPhone = quotationData?.phone || '+974 5512 3456';
@@ -226,7 +221,55 @@ export const MobileQuotation: React.FC<MobileQuotationProps> = ({
   };
 
   const handleDownloadPdf = () => {
-    window.print();
+    const items = [
+      ...parts.map((p: any) => ({
+        description: p.desc || p.name || 'Part Item',
+        qty: Number(p.qty) || 1,
+        unitPrice: Number(p.unit) || 0,
+        total: Number(p.total) || 0,
+      })),
+      ...labour.map((l: any) => ({
+        description: l.desc || l.service || 'Labour Service',
+        subtext: l.mechanic ? `Technician: ${l.mechanic}` : undefined,
+        qty: 1,
+        unitPrice: Number(l.total) || 0,
+        total: Number(l.total) || 0,
+      })),
+    ];
+
+    downloadA4DocumentPdf({
+      type: 'quotation',
+      documentNumber: quotationNo,
+      date,
+      validUntilOrDueDate: validUntil,
+      validUntilLabel: 'Valid Until',
+      workOrderNumber: woNumber,
+      status,
+      currency,
+      customer: {
+        name: customerName,
+        phone: customerPhone,
+        email: customerEmail,
+        address: customerAddress,
+      },
+      vehicle: {
+        name: vehicleName,
+        plate: plateNumber,
+        year: vehicleYear,
+        color: vehicleColor,
+        vin: chassisNo,
+        mileage,
+      },
+      advisor,
+      scopeOrComplaint: complaints,
+      items,
+      subtotal: grandTotal,
+      taxRate: 0,
+      taxAmount: 0,
+      total: grandTotal,
+      terms: resolveDocumentTermsText('quotation', settings),
+      docSettings: settings,
+    });
   };
 
   return (
@@ -636,11 +679,20 @@ export const MobileQuotation: React.FC<MobileQuotationProps> = ({
             </div>
           </div>
 
-          {/* Terms & Warranty Clause */}
-          <div className="mobile-doc-terms" style={{ fontSize: '10.5px', color: '#64748b', lineHeight: 1.45, borderTop: '1px solid #f1f5f9', paddingTop: '8px' }}>
-            <div>• {settings?.quotationFooterNotes || 'This is an official commercial price quotation and estimate of workshop repair costs.'}</div>
-            <div>• Replaced OEM parts carry a 30-day warranty. Quotation is valid for {settings?.quotationValidityDays || 15} days from issue date.</div>
-          </div>
+          {/* Terms & Warranty Clause (From Settings) */}
+          {resolveDocumentTermsText('quotation', settings) && (
+            <div className="mobile-doc-terms" style={{ fontSize: '10.5px', color: '#475569', lineHeight: 1.45, borderTop: '1px solid #f1f5f9', paddingTop: '8px', whiteSpace: 'pre-line' }}>
+              <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '3px' }}>Terms &amp; Conditions</div>
+              <div>{resolveDocumentTermsText('quotation', settings)}</div>
+            </div>
+          )}
+
+          <CleanA4Footer
+            variant="mobile-preview"
+            docSettings={settings}
+            documentTitle="Quotation"
+            documentNumber={quotationNo}
+          />
         </div>
 
         {/* Action Controls */}

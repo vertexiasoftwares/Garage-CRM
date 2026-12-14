@@ -35,6 +35,9 @@ import { partsApi, transactionsApi, customersApi, invoicesApi } from '../lib/api
 import { getNextInvoiceId, commitInvoiceId } from '../lib/sequence';
 import { CustomDropdown } from './CustomDropdown';
 import { authService } from '../services/authService';
+import { downloadA4DocumentPdf, getDocumentAccentCssVars, readStoredDocSettings, resolveDocumentTermsText } from '../utils/documentPdf';
+import CleanA4Footer from './CleanA4Footer';
+import CleanA4HeaderBoxes from './CleanA4HeaderBoxes';
 
 export type Product = {
   id: string | number;
@@ -217,25 +220,19 @@ export default function PosBilling({
   const [returnNotes, setReturnNotes] = useState<string>('');
   const [restockToInventory, setRestockToInventory] = useState<boolean>(true);
 
-  const [docSettings, setDocSettings] = useState<any>(() => {
-    try {
-      const saved = localStorage.getItem('garage_crm_settings_v1');
-      return saved ? JSON.parse(saved) : null;
-    } catch (_) { return null; }
-  });
+  const [docSettings, setDocSettings] = useState<any>(() => readStoredDocSettings());
 
   useEffect(() => {
     const onSettings = (e: any) => {
       if (e.detail) setDocSettings(e.detail);
-      else {
-        try {
-          const saved = localStorage.getItem('garage_crm_settings_v1');
-          if (saved) setDocSettings(JSON.parse(saved));
-        } catch (_) {}
-      }
+      else setDocSettings(readStoredDocSettings());
     };
     window.addEventListener('garage-settings-updated', onSettings);
-    return () => window.removeEventListener('garage-settings-updated', onSettings);
+    window.addEventListener('garage-auth-changed', onSettings);
+    return () => {
+      window.removeEventListener('garage-settings-updated', onSettings);
+      window.removeEventListener('garage-auth-changed', onSettings);
+    };
   }, []);
 
   // Fetch actual parts from inventory database
@@ -786,32 +783,96 @@ export default function PosBilling({
     }, 120);
   };
 
-  const exportInvoice = (invoice: Invoice) => {
-    const text = [
-      'GARAGE WORKSPACE - PARTS INVOICE',
-      invoice.id,
-      invoice.date,
-      invoice.customer.name,
-      invoice.customer.vehicle,
-      '',
-      ...invoice.items.map(
-        (item) =>
-          `${productFor(item).name} x ${item.quantity}: ${q(
-            calculateTotals([{ ...item, price: productFor(item).price, type: productFor(item).type }]).total
-          )}`
-      ),
-      '',
-      `Grand total: ${q(invoice.total)}`,
-      `Payment: ${invoice.payment}`,
-      'Parts sales tax receipt',
-    ].join('\n');
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${invoice.id}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+  const posCurrency = docSettings?.currency || 'QAR';
+
+  const handleDownloadPosInvoicePdf = (invoice: Invoice) => {
+    const priced = invoice.items.map((it) => {
+      const prod = productFor(it);
+      return { ...it, price: prod.price, type: prod.type };
+    });
+    const invTotals = calculateTotals(priced);
+    const items = invoice.items.map((item) => {
+      const prod = productFor(item);
+      const lineTotals = calculateTotals([{ ...item, price: prod.price, type: prod.type }]);
+      return {
+        description: prod.name,
+        subtext: prod.detail,
+        qty: item.quantity,
+        unitPrice: prod.price,
+        discount: item.discount || 0,
+        total: lineTotals.total,
+      };
+    });
+
+    downloadA4DocumentPdf(
+      {
+        type: 'pos-invoice',
+        documentNumber: invoice.id,
+        date: invoice.date,
+        status: invoice.status,
+        currency: posCurrency,
+        customer: {
+          name: invoice.customer.name || 'Direct Customer',
+          phone: invoice.customer.phone,
+        },
+        vehicle: {
+          name: invoice.customer.vehicle || 'Over The Counter',
+          plate: invoice.customer.plate,
+        },
+        paymentMethod: invoice.payment,
+        items,
+        subtotal: invTotals.subtotal,
+        discount: invTotals.discount,
+        taxRate: 5,
+        taxAmount: invTotals.tax,
+        total: invoice.total,
+        paidAmount: invoice.total,
+        balanceDue: 0,
+        terms: resolveDocumentTermsText('pos-invoice', docSettings),
+        docSettings,
+      },
+      notify
+    );
   };
+
+  const handleDownloadPosReturnPdf = (ret: ReturnRecord) => {
+    downloadA4DocumentPdf(
+      {
+        type: 'pos-return',
+        documentNumber: ret.returnId,
+        date: ret.date,
+        validUntilOrDueDate: ret.invoiceId,
+        validUntilLabel: 'Original Invoice',
+        status: 'Refund Issued',
+        currency: posCurrency,
+        customer: {
+          name: ret.customer || 'Direct Customer',
+        },
+        scopeOrComplaint: [ret.reason, ret.notes].filter(Boolean).join(' · '),
+        items: ret.items.map((item) => ({
+          description: item.name,
+          qty: item.quantity,
+          unitPrice: item.unitPrice,
+          total: item.refund,
+        })),
+        subtotal: ret.totalRefund,
+        taxRate: 0,
+        taxAmount: 0,
+        total: ret.totalRefund,
+        terms: 'Returned items have been inspected and restocked into inventory. Refund settled with customer.',
+        docSettings,
+      },
+      notify
+    );
+  };
+
+  useEffect(() => {
+    if (receipt) {
+      setPrintDoc({ type: 'invoice', data: receipt });
+    } else if (activeReturnSlip) {
+      setPrintDoc({ type: 'return', data: activeReturnSlip });
+    }
+  }, [receipt, activeReturnSlip]);
 
   return (
     <main className="pos-page">
@@ -1293,7 +1354,7 @@ export default function PosBilling({
                 <table>
                   <thead>
                     <tr>
-                      {['Invoice No.', 'Date & Time', 'Customer', 'Vehicle', 'Total (QAR)', 'Status'].map((label) => (
+                      {['Invoice No.', 'Date & Time', 'Customer', 'Vehicle', `Total (${posCurrency})`, 'Status', 'Actions'].map((label) => (
                         <th key={label}>{label}</th>
                       ))}
                     </tr>
@@ -1312,6 +1373,30 @@ export default function PosBilling({
                         <td>{number(invoice.total)}</td>
                         <td>
                           <span className={`badge ${invoice.status === 'Paid' ? 'ready' : ''}`}>{invoice.status}</span>
+                        </td>
+                        <td>
+                          <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="crm-table-view-btn"
+                              style={{ padding: '2px 7px', fontSize: '9.5px' }}
+                              onClick={() => triggerPrint({ type: 'invoice', data: invoice })}
+                              title="Print A4 Invoice"
+                            >
+                              <Printer size={11} />
+                              <span>Print</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="crm-table-view-btn"
+                              style={{ padding: '2px 7px', fontSize: '9.5px', background: '#0f172a', borderColor: '#0f172a', color: '#fff' }}
+                              onClick={() => handleDownloadPosInvoicePdf(invoice)}
+                              title="Download A4 PDF"
+                            >
+                              <Download size={11} />
+                              <span>PDF</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1440,11 +1525,13 @@ export default function PosBilling({
             </button>
             <button
               onClick={() => {
-                if (invoices[0]) exportInvoice(invoices[0]);
+                if (invoices[0]) handleDownloadPosInvoicePdf(invoices[0]);
+                else notify('No POS invoice available yet.');
               }}
+              title="Download Last POS Invoice as A4 PDF"
             >
               <Download size={15} />
-              Export Last
+              Download PDF
             </button>
             <button className="clear-button" onClick={() => setCart([])}>
               <Trash2 size={15} />
@@ -1682,19 +1769,31 @@ export default function PosBilling({
                           -{q(ret.totalRefund)}
                         </td>
                         <td style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            className="crm-table-view-btn"
-                            style={{ padding: '3px 8px', fontSize: '10px' }}
-                            onClick={() => {
-                              setActiveReturnSlip(ret);
-                              triggerPrint({ type: 'return', data: ret });
-                            }}
-                            title="Reprint Credit Note"
-                          >
-                            <Printer size={12} />
-                            <span>Slip</span>
-                          </button>
+                          <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="crm-table-view-btn"
+                              style={{ padding: '3px 8px', fontSize: '10px' }}
+                              onClick={() => {
+                                setActiveReturnSlip(ret);
+                                triggerPrint({ type: 'return', data: ret });
+                              }}
+                              title="Print A4 Credit Note"
+                            >
+                              <Printer size={12} />
+                              <span>Slip</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="crm-table-view-btn"
+                              style={{ padding: '3px 8px', fontSize: '10px', background: '#0f172a', borderColor: '#0f172a', color: '#fff' }}
+                              onClick={() => handleDownloadPosReturnPdf(ret)}
+                              title="Download A4 Credit Note PDF"
+                            >
+                              <Download size={12} />
+                              <span>PDF</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1746,10 +1845,20 @@ export default function PosBilling({
               </button>
             </div>
             <div className="receipt-brand-clean">
-              <img src={`${import.meta.env.BASE_URL}Garage-crm-logo.png`} alt="Garage CRM" />
+              <img
+                src={
+                  docSettings?.logoUrl?.startsWith('data:')
+                    ? docSettings.logoUrl
+                    : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || 'Garage-crm-logo.png'}`
+                }
+                alt="Garage CRM"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
+                }}
+              />
               <div>
-                <h3>DOHA CENTRAL GARAGE</h3>
-                <p>Parts &amp; Auto Accessories Hub · Doha, Qatar</p>
+                <h3>{docSettings?.garageName || 'Garage Workshop'}</h3>
+                <p>{[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).join(', ') || docSettings?.facilitySubtitle || 'Parts & Auto Accessories Hub'}</p>
               </div>
             </div>
             <p className="receipt-state">
@@ -1793,11 +1902,15 @@ export default function PosBilling({
             <div className="receipt-actions">
               <button className="primary-button" onClick={() => triggerPrint({ type: 'invoice', data: receipt })}>
                 <Printer size={17} />
-                Print Invoice
+                Print A4 Invoice
               </button>
-              <button className="subtle-button" onClick={() => exportInvoice(receipt)}>
+              <button
+                className="subtle-button"
+                style={{ background: '#0f172a', color: '#ffffff', borderColor: '#0f172a' }}
+                onClick={() => handleDownloadPosInvoicePdf(receipt)}
+              >
                 <Download size={17} />
-                Download Text
+                Download PDF
               </button>
             </div>
           </section>
@@ -1878,7 +1991,15 @@ export default function PosBilling({
             <div className="receipt-actions">
               <button className="primary-button" onClick={() => triggerPrint({ type: 'return', data: activeReturnSlip })}>
                 <Printer size={17} />
-                Print Return Slip
+                Print A4 Slip
+              </button>
+              <button
+                className="subtle-button"
+                style={{ background: '#0f172a', color: '#ffffff', borderColor: '#0f172a' }}
+                onClick={() => handleDownloadPosReturnPdf(activeReturnSlip)}
+              >
+                <Download size={17} />
+                Download PDF
               </button>
               <button className="subtle-button" onClick={() => setActiveReturnSlip(null)}>
                 Close
@@ -1889,13 +2010,13 @@ export default function PosBilling({
         document.body
       )}
 
-      {/* Direct Clean Print Document (Hidden on screen, 100% visible and formatted in Print) */}
+      {/* Direct Clean Minimalist A4 Print Document */}
       {printDoc && (
         <div id="pos-printable-receipt" className="pos-printable-receipt">
           {printDoc.type === 'invoice' ? (
-            <div className="pos-print-document">
-              <div className="pos-print-header">
-                <div className="pos-print-brand">
+            <div className="pos-print-document clean-a4-doc" style={getDocumentAccentCssVars(docSettings) as any}>
+              <div className="clean-a4-header">
+                <div className="clean-a4-logo">
                   {docSettings?.showLogoOnPrint !== false && (
                     <img
                       src={
@@ -1903,70 +2024,65 @@ export default function PosBilling({
                           ? docSettings.logoUrl
                           : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || 'Garage-crm-logo.png'}`
                       }
-                      alt="Garage Logo"
-                      style={{ maxHeight: '46px', width: 'auto', objectFit: 'contain' }}
+                      alt={docSettings?.garageName || 'Garage Logo'}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                       }}
                     />
                   )}
+                </div>
+                <div className="clean-a4-company">
                   <div>
-                    <h2>{(docSettings?.garageName || 'GARAGE WORKSHOP').toUpperCase()}</h2>
-                    <p>
-                      {docSettings?.facilitySubtitle || docSettings?.address || 'Premier Automotive Care & Service Center'}
-                      {docSettings?.phone ? ` | Tel: ${docSettings.phone}` : ''}
-                    </p>
-                    <p>
-                      {docSettings?.taxNumber ? `Tax Reg. (TRN): ${docSettings.taxNumber}` : ''}
-                      {docSettings?.commercialReg || docSettings?.crNumber ? ` | Commercial Reg: ${docSettings.commercialReg || docSettings.crNumber}` : ''}
-                    </p>
+                    <strong>{docSettings?.garageName || 'Garage Workshop'}</strong>
+                    {[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).length > 0
+                      ? `, ${Array.from(new Set([docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean))).join(', ')}`
+                      : ''}
                   </div>
-                </div>
-                <div className="pos-print-badge-box">
-                  <h1>PARTS TAX INVOICE</h1>
-                  <span className="badge-paid-print">ORIGINAL RECEIPT (PAID)</span>
-                </div>
-              </div>
-
-              <div className="pos-print-meta-grid">
-                <div>
-                  <span>Invoice No:</span>
-                  <strong>{printDoc.data.id}</strong>
-                </div>
-                <div>
-                  <span>Date &amp; Time:</span>
-                  <strong>{printDoc.data.date}</strong>
-                </div>
-                <div>
-                  <span>Customer Name:</span>
-                  <strong>{printDoc.data.customer.name || 'Direct Customer'}</strong>
-                </div>
-                <div>
-                  <span>Phone Number:</span>
-                  <strong>{printDoc.data.customer.phone || 'N/A'}</strong>
-                </div>
-                <div>
-                  <span>Vehicle / Plate:</span>
-                  <strong>
-                    {printDoc.data.customer.vehicle
-                      ? `${printDoc.data.customer.vehicle} (${printDoc.data.customer.plate})`
-                      : 'Over The Counter'}
-                  </strong>
-                </div>
-                <div>
-                  <span>Payment Mode:</span>
-                  <strong>{printDoc.data.payment} (Settled)</strong>
+                  {docSettings?.facilitySubtitle && <div>{docSettings.facilitySubtitle}</div>}
+                  {(docSettings?.crNumber || docSettings?.commercialReg || docSettings?.taxNumber) && (
+                    <div>
+                      {[
+                        (docSettings?.crNumber || docSettings?.commercialReg) ? `Co. Reg. No.: ${docSettings?.crNumber || docSettings?.commercialReg}` : null,
+                        docSettings?.taxNumber ? `Tax / VAT No.: ${docSettings.taxNumber}` : null,
+                      ].filter(Boolean).join('   ')}
+                    </div>
+                  )}
+                  {(docSettings?.email || docSettings?.phone) && (
+                    <div>
+                      {[
+                        docSettings?.email ? `Email: ${docSettings.email}` : null,
+                        docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
+                      ].filter(Boolean).join('   ')}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <table className="pos-print-table">
+              <CleanA4HeaderBoxes
+                leftTitle="INVOICE TO:"
+                customerName={printDoc.data.customer.name || 'Direct Customer'}
+                customerPhone={printDoc.data.customer.phone}
+                vehicleDetails={
+                  printDoc.data.customer.vehicle
+                    ? [`${printDoc.data.customer.vehicle}${printDoc.data.customer.plate ? ` (${printDoc.data.customer.plate})` : ''}`]
+                    : []
+                }
+                refColumns={[
+                  { header: 'INVOICE NO.', value: printDoc.data.id },
+                  { header: 'PAYMENT METHOD', value: printDoc.data.payment || 'Cash' },
+                  { header: 'STATUS', value: printDoc.data.status },
+                  { header: 'INVOICE DATE', value: printDoc.data.date },
+                ]}
+              />
+
+              <table className="clean-a4-items-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '35px' }}>#</th>
-                    <th>Part Name &amp; Description</th>
-                    <th style={{ width: '65px', textAlign: 'center' }}>Qty</th>
-                    <th style={{ width: '110px', textAlign: 'right' }}>Unit Price (QAR)</th>
-                    <th style={{ width: '120px', textAlign: 'right' }}>Line Total (QAR)</th>
+                    <th>Description</th>
+                    <th style={{ width: '70px', textAlign: 'center' }}>Quantity</th>
+                    <th style={{ width: '110px', textAlign: 'right' }}>Price</th>
+                    <th style={{ width: '65px', textAlign: 'right' }}>VAT</th>
+                    <th style={{ width: '120px', textAlign: 'right' }}>Amount ({posCurrency})</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1975,62 +2091,61 @@ export default function PosBilling({
                     const lineTotal = prod.price * item.quantity;
                     return (
                       <tr key={idx}>
-                        <td>{idx + 1}</td>
                         <td>
-                          <strong>{prod.name}</strong>
-                          <span style={{ display: 'block', fontSize: '10px', color: '#64748b' }}>
-                            {prod.detail}
-                          </span>
+                          <div className="item-title">{prod.name}</div>
+                          {prod.detail && <div className="item-sub">{prod.detail}</div>}
                         </td>
                         <td style={{ textAlign: 'center' }}>{item.quantity}</td>
                         <td style={{ textAlign: 'right' }}>{number(prod.price)}</td>
-                        <td style={{ textAlign: 'right' }}>{number(lineTotal)}</td>
+                        <td style={{ textAlign: 'right' }}>5%</td>
+                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{number(lineTotal)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
 
-              <div className="pos-print-summary-grid">
-                <div className="pos-print-terms">
-                  <strong>Return &amp; Warranty Terms:</strong>
-                  <ul>
-                    <li>Parts return / exchange accepted within 7 days with this original receipt.</li>
-                    <li>Items must be undamaged, uninstalled, in original factory packaging.</li>
-                    <li>Electrical &amp; electronic components are non-returnable once fitted.</li>
-                  </ul>
-                </div>
-                <div className="pos-print-totals">
-                  <div className="pos-print-row">
-                    <span>Subtotal:</span>
-                    <strong>{q(printDoc.data.total / 1.05)}</strong>
+              <div className="clean-a4-totals-wrap">
+                <div className="clean-a4-totals">
+                  <div>
+                    <span>Subtotal without VAT</span>
+                    <span>{number(printDoc.data.total / 1.05)}</span>
                   </div>
-                  <div className="pos-print-row">
-                    <span>VAT (5%):</span>
-                    <strong>{q(printDoc.data.total - printDoc.data.total / 1.05)}</strong>
+                  <div>
+                    <span>VAT 5%</span>
+                    <span>{number(printDoc.data.total - printDoc.data.total / 1.05)}</span>
                   </div>
-                  <div className="pos-print-row grand">
-                    <span>Net Grand Total:</span>
-                    <strong>{q(printDoc.data.total)}</strong>
+                  <div className="clean-total-line">
+                    <span>Total {posCurrency}</span>
+                    <span>{number(printDoc.data.total)}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="pos-print-signatures">
-                <div>
-                  <div className="sign-box-line" />
-                  <p>Customer Signature</p>
+              {resolveDocumentTermsText('pos-invoice', docSettings) && (
+                <div className="clean-a4-terms">
+                  <h4>Terms &amp; Conditions</h4>
+                  <p>{resolveDocumentTermsText('pos-invoice', docSettings)}</p>
                 </div>
-                <div>
-                  <div className="sign-box-line" />
-                  <p>Authorized Cashier / Workshop Stamp</p>
+              )}
+
+              {docSettings?.showSignatureLine !== false && (
+                <div className="clean-a4-signatures">
+                  <div><div className="sig-line" /><span>Customer Signature</span></div>
+                  <div><div className="sig-line" /><span>Authorized Cashier</span></div>
                 </div>
-              </div>
+              )}
+
+              <CleanA4Footer
+                docSettings={docSettings}
+                documentTitle="POS Invoice"
+                documentNumber={printDoc.data.id}
+              />
             </div>
           ) : (
-            <div className="pos-print-document return-document">
-              <div className="pos-print-header">
-                <div className="pos-print-brand">
+            <div className="pos-print-document clean-a4-doc return-document" style={getDocumentAccentCssVars(docSettings) as any}>
+              <div className="clean-a4-header">
+                <div className="clean-a4-logo">
                   {docSettings?.showLogoOnPrint !== false && (
                     <img
                       src={
@@ -2038,108 +2153,93 @@ export default function PosBilling({
                           ? docSettings.logoUrl
                           : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || 'Garage-crm-logo.png'}`
                       }
-                      alt="Garage Logo"
-                      style={{ maxHeight: '46px', width: 'auto', objectFit: 'contain' }}
+                      alt={docSettings?.garageName || 'Garage Logo'}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                       }}
                     />
                   )}
+                </div>
+                <div className="clean-a4-company">
                   <div>
-                    <h2>{(docSettings?.garageName || 'GARAGE WORKSHOP').toUpperCase()}</h2>
-                    <p>
-                      {docSettings?.facilitySubtitle || docSettings?.address || 'Premier Automotive Care & Service Center'}
-                      {docSettings?.phone ? ` | Tel: ${docSettings.phone}` : ''}
-                    </p>
-                    <p>
-                      {docSettings?.taxNumber ? `Tax Reg. (TRN): ${docSettings.taxNumber}` : ''}
-                      {docSettings?.commercialReg || docSettings?.crNumber ? ` | Commercial Reg: ${docSettings.commercialReg || docSettings.crNumber}` : ''}
-                    </p>
+                    <strong>{docSettings?.garageName || 'Garage Workshop'}</strong>
+                    {[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).length > 0
+                      ? `, ${Array.from(new Set([docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean))).join(', ')}`
+                      : ''}
                   </div>
-                </div>
-                <div className="pos-print-badge-box">
-                  <h1 style={{ color: '#dc2626' }}>CREDIT NOTE / RETURN</h1>
-                  <span className="badge-paid-print" style={{ background: '#fee2e2', color: '#dc2626' }}>
-                    REFUND ISSUED
-                  </span>
-                </div>
-              </div>
-
-              <div className="pos-print-meta-grid">
-                <div>
-                  <span>Return Slip No:</span>
-                  <strong>{printDoc.data.returnId}</strong>
-                </div>
-                <div>
-                  <span>Original Invoice:</span>
-                  <strong>{printDoc.data.invoiceId}</strong>
-                </div>
-                <div>
-                  <span>Return Date:</span>
-                  <strong>{printDoc.data.date}</strong>
-                </div>
-                <div>
-                  <span>Customer Name:</span>
-                  <strong>{printDoc.data.customer}</strong>
-                </div>
-                <div>
-                  <span>Return Reason:</span>
-                  <strong>{printDoc.data.reason}</strong>
-                </div>
-                <div>
-                  <span>Total Refund:</span>
-                  <strong style={{ color: '#dc2626' }}>{q(printDoc.data.totalRefund)}</strong>
+                  {docSettings?.facilitySubtitle && <div>{docSettings.facilitySubtitle}</div>}
+                  {(docSettings?.email || docSettings?.phone) && (
+                    <div>
+                      {[
+                        docSettings?.email ? `Email: ${docSettings.email}` : null,
+                        docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
+                      ].filter(Boolean).join('   ')}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <table className="pos-print-table">
+              <CleanA4HeaderBoxes
+                leftTitle="REFUND TO:"
+                customerName={printDoc.data.customer}
+                vehicleDetails={[]}
+                scopeLabel="Return Reason"
+                scopeValue={printDoc.data.reason}
+                refColumns={[
+                  { header: 'CREDIT NOTE NO.', value: printDoc.data.returnId },
+                  { header: 'ORIGINAL INVOICE', value: printDoc.data.invoiceId },
+                  { header: 'STATUS', value: 'Refund Issued' },
+                  { header: 'RETURN DATE', value: printDoc.data.date },
+                ]}
+              />
+
+              <table className="clean-a4-items-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '35px' }}>#</th>
                     <th>Returned Part Description</th>
-                    <th style={{ width: '65px', textAlign: 'center' }}>Qty</th>
-                    <th style={{ width: '110px', textAlign: 'right' }}>Unit Price (QAR)</th>
-                    <th style={{ width: '120px', textAlign: 'right' }}>Refund (QAR)</th>
+                    <th style={{ width: '70px', textAlign: 'center' }}>Quantity</th>
+                    <th style={{ width: '110px', textAlign: 'right' }}>Unit Price ({posCurrency})</th>
+                    <th style={{ width: '120px', textAlign: 'right' }}>Refund ({posCurrency})</th>
                   </tr>
                 </thead>
                 <tbody>
                   {printDoc.data.items.map((item, idx) => (
                     <tr key={idx}>
-                      <td>{idx + 1}</td>
-                      <td><strong>{item.name}</strong></td>
+                      <td><div className="item-title">{item.name}</div></td>
                       <td style={{ textAlign: 'center' }}>{item.quantity}</td>
                       <td style={{ textAlign: 'right' }}>{number(item.unitPrice)}</td>
-                      <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 700 }}>
-                        {number(item.refund)}
-                      </td>
+                      <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>-{number(item.refund)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
-              <div className="pos-print-summary-grid">
-                <div className="pos-print-terms">
-                  <p>Returned items have been inspected and restocked back into inventory.</p>
-                  <p>Cash/Card refund has been successfully settled with customer.</p>
-                </div>
-                <div className="pos-print-totals">
-                  <div className="pos-print-row grand" style={{ color: '#dc2626' }}>
-                    <span>Total Refund Settled:</span>
-                    <strong style={{ color: '#dc2626' }}>{q(printDoc.data.totalRefund)}</strong>
+              <div className="clean-a4-totals-wrap">
+                <div className="clean-a4-totals">
+                  <div className="clean-total-line">
+                    <span>Total Refund ({posCurrency})</span>
+                    <span style={{ color: '#dc2626' }}>-{number(printDoc.data.totalRefund)}</span>
                   </div>
                 </div>
               </div>
 
-              <div className="pos-print-signatures">
-                <div>
-                  <div className="sign-box-line" />
-                  <p>Customer Signature (Received Refund)</p>
-                </div>
-                <div>
-                  <div className="sign-box-line" />
-                  <p>Authorized Cashier / Manager</p>
-                </div>
+              <div className="clean-a4-terms">
+                <h4>Terms &amp; Conditions</h4>
+                <p>Returned items have been inspected and restocked into inventory. Refund settled with customer.</p>
               </div>
+
+              {docSettings?.showSignatureLine !== false && (
+                <div className="clean-a4-signatures">
+                  <div><div className="sig-line" /><span>Customer Signature</span></div>
+                  <div><div className="sig-line" /><span>Authorized Cashier</span></div>
+                </div>
+              )}
+
+              <CleanA4Footer
+                docSettings={docSettings}
+                documentTitle="Credit Note"
+                documentNumber={printDoc.data.returnId}
+              />
             </div>
           )}
         </div>

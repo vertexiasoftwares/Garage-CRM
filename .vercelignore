@@ -1,4 +1,12 @@
-# Only exclude Electron, installer artifacts, and local binaries from Vercel
+# Exclude dependencies, secrets, Electron, installer artifacts, and local binaries from Vercel
+node_modules/
+backend/node_modules/
+dist/
+.env
+.env.*
+backend/.env
+backend/.env.*
+backend/data/*.json
 desktop-release/
 browser-release/
 dist-installer/

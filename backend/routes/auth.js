@@ -62,7 +62,7 @@ router.post('/remote-login', async (req, res) => {
       const SettingModel = require('../models/Setting');
       const LicenseModel = require('../models/License');
 
-      let sDoc = await SettingModel.findOne();
+      let sDoc = await SettingModel.findOne().sort({ updatedAt: -1, createdAt: -1 });
       if (!sDoc) {
         sDoc = {
           garageName: workshop?.businessName || centralUser.fullName || 'Remote Workshop',
@@ -297,7 +297,7 @@ router.post('/login', async (req, res) => {
       await user.save();
 
       const Setting = require('../models/Setting');
-      let sDoc = await Setting.findOne();
+      let sDoc = await Setting.findOne().sort({ updatedAt: -1, createdAt: -1 });
       if (!sDoc) {
         const status = await licenseManager.getStatus();
         const reg = status.registration || {};

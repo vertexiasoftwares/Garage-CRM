@@ -14,6 +14,7 @@ import {
   CircleCheck,
   ClipboardList,
   Clock3,
+  Download,
   FileText,
   Printer,
   Search,
@@ -22,6 +23,9 @@ import {
   Wrench,
   UserRound,
 } from "lucide-react";
+import { downloadA4DocumentPdf, getDocumentAccentCssVars, readStoredDocSettings, resolveDocumentTermsText } from "../utils/documentPdf";
+import CleanA4Footer from "./CleanA4Footer";
+import CleanA4HeaderBoxes from "./CleanA4HeaderBoxes";
 
 type WorkOrderStatus =
   | "In Progress"
@@ -70,25 +74,19 @@ function WorkOrders(props: {
   refreshTrigger?: number;
 }) {
   const { notify, refreshTrigger } = props;
-  const [docSettings, setDocSettings] = useState<any>(() => {
-    try {
-      const saved = localStorage.getItem('garage_crm_settings_v1');
-      return saved ? JSON.parse(saved) : null;
-    } catch (_) { return null; }
-  });
+  const [docSettings, setDocSettings] = useState<any>(() => readStoredDocSettings());
 
   useEffect(() => {
     const onSettings = (e: any) => {
       if (e.detail) setDocSettings(e.detail);
-      else {
-        try {
-          const saved = localStorage.getItem('garage_crm_settings_v1');
-          if (saved) setDocSettings(JSON.parse(saved));
-        } catch (_) {}
-      }
+      else setDocSettings(readStoredDocSettings());
     };
     window.addEventListener('garage-settings-updated', onSettings);
-    return () => window.removeEventListener('garage-settings-updated', onSettings);
+    window.addEventListener('garage-auth-changed', onSettings);
+    return () => {
+      window.removeEventListener('garage-settings-updated', onSettings);
+      window.removeEventListener('garage-auth-changed', onSettings);
+    };
   }, []);
 
   const currencyCode = docSettings?.currency || "USD";
@@ -158,6 +156,140 @@ function WorkOrders(props: {
     setTimeout(() => {
       window.print();
     }, 40);
+  };
+
+  const handleDownloadInvoicePdf = () => {
+    if (!selectedOrder) {
+      notify("Please select a work order to download invoice PDF.");
+      return;
+    }
+    const cleanId = String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0");
+    const partsItems = (selectedOrder.externalParts || []).map((part: any) => {
+      const price = (part.originalPrice || 0) + (part.commission || 0);
+      return {
+        description: part.name || "Part",
+        qty: 1,
+        unitPrice: price,
+        total: price,
+      };
+    });
+    const labourItems = (selectedOrder.labourCharges || []).map((labour: any, idx: number) => {
+      const qty = labour.hours || 1;
+      const amt = labour.amount || 0;
+      return {
+        description: labour.service || "Labour",
+        subtext: technicianNotes && idx === 0 ? `Notes: ${technicianNotes}` : undefined,
+        qty,
+        unitPrice: qty > 0 ? amt / qty : amt,
+        total: amt,
+      };
+    });
+    const items =
+      partsItems.length > 0 || labourItems.length > 0
+        ? [...partsItems, ...labourItems]
+        : [
+            {
+              description: selectedOrder.service || "General Service & Repair",
+              subtext: technicianNotes ? `Notes: ${technicianNotes}` : undefined,
+              qty: 1,
+              unitPrice: selectedOrder.total,
+              total: selectedOrder.total,
+            },
+          ];
+    const taxRate = typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0;
+    const taxAmount = (selectedOrder.total * taxRate) / 100;
+
+    downloadA4DocumentPdf(
+      {
+        type: "invoice",
+        documentNumber: `INV-${cleanId}`,
+        date: repairDate || new Date().toLocaleDateString("en-GB"),
+        workOrderNumber: selectedOrder.workOrderId || selectedOrder.id,
+        status: repairStatus,
+        currency: currencyCode,
+        customer: {
+          name: selectedOrder.customer || "Walk-in Customer",
+          phone: selectedOrder.customerPhone,
+        },
+        vehicle: {
+          name: selectedOrder.vehicle,
+          plate: selectedOrder.plate,
+          year: selectedOrder.year,
+        },
+        mechanic: assignedMechanic,
+        scopeOrComplaint: selectedOrder.service,
+        items,
+        subtotal: selectedOrder.total,
+        taxRate,
+        taxAmount,
+        total: selectedOrder.total + taxAmount,
+        terms: resolveDocumentTermsText("invoice", docSettings),
+        docSettings,
+      },
+      notify
+    );
+  };
+
+  const handleDownloadGatePassPdf = () => {
+    if (!selectedOrder) {
+      notify("Please select a work order to download gate pass PDF.");
+      return;
+    }
+    const cleanId = String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0");
+    downloadA4DocumentPdf(
+      {
+        type: "gatepass",
+        documentNumber: `GP-${cleanId}`,
+        date: repairDate || new Date().toLocaleDateString("en-GB"),
+        workOrderNumber: selectedOrder.workOrderId || selectedOrder.id,
+        status: "Authorized for Exit",
+        currency: currencyCode,
+        customer: {
+          name: selectedOrder.customer || "Customer",
+          phone: selectedOrder.customerPhone,
+        },
+        vehicle: {
+          name: selectedOrder.vehicle,
+          plate: selectedOrder.plate,
+          year: selectedOrder.year,
+        },
+        mechanic: assignedMechanic,
+        items: [
+          {
+            description: "Work Order Service & Repairs Completed",
+            subtext: `${selectedOrder.service || "General Service / Repair"} - Quality inspected`,
+            qty: 1,
+            total: 0,
+            statusText: "VERIFIED & PASSED",
+          },
+          {
+            description: "Invoice & Accounting Clearance",
+            subtext: `Total Amount: ${money(selectedOrder.total)} · Billing cleared`,
+            qty: 1,
+            total: 0,
+            statusText: "CLEARED",
+          },
+          {
+            description: "Customer Property & Vehicle Condition Check",
+            subtext: "Interior / exterior inspected and personal items checked",
+            qty: 1,
+            total: 0,
+            statusText: "CHECKED",
+          },
+          {
+            description: "Vehicle Key & Documents Handover",
+            subtext: "Handed over to authorized recipient / vehicle owner",
+            qty: 1,
+            total: 0,
+            statusText: "RELEASED",
+          },
+        ],
+        total: selectedOrder.total,
+        terms: resolveDocumentTermsText("gatepass", docSettings),
+        docSettings,
+      },
+      notify
+    );
   };
 
   const fetchOrders = () => {
@@ -371,7 +503,12 @@ function WorkOrders(props: {
       notify(`Invoice saved successfully for ${targetId}!`);
     } catch (err: any) {
       console.warn("Invoice creation error:", err);
-      notify(`Failed to save invoice: ${err.message || "Error"}`);
+      const msg = String(err?.message || "Error");
+      if (/bearer|token|authentication|expired|access denied/i.test(msg)) {
+        notify("Session expired or authentication required. Please sign in again to save the invoice.");
+      } else {
+        notify(`Failed to save invoice: ${msg}`);
+      }
     } finally {
       setIsSavingInvoice(false);
     }
@@ -874,33 +1011,58 @@ function WorkOrders(props: {
                     {isSavingInvoice ? "Saving Invoice..." : "Save Invoice"}
                   </button>
 
-                  <button
-                    type="button"
-                    className="intake-action-button"
-                    style={{
-                      minHeight: "34px",
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "6px",
-                      background:
-                        repairStatus === "Completed" ||
-                        repairStatus === "Invoiced" ||
-                        selectedOrder.status === "Invoiced"
-                          ? "linear-gradient(110deg, #10b981, #059669)"
-                          : "#2563eb",
-                      color: "#fff",
-                      borderRadius: "5px",
-                      border: 0,
-                      cursor: "pointer",
-                    }}
-                    onClick={handlePrintInvoice}
-                  >
-                    <Printer size={14} />
-                    Print Invoice
-                  </button>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+                    <button
+                      type="button"
+                      className="intake-action-button"
+                      style={{
+                        minHeight: "34px",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        background:
+                          repairStatus === "Completed" ||
+                          repairStatus === "Invoiced" ||
+                          selectedOrder.status === "Invoiced"
+                            ? "linear-gradient(110deg, #10b981, #059669)"
+                            : "#2563eb",
+                        color: "#fff",
+                        borderRadius: "5px",
+                        border: 0,
+                        cursor: "pointer",
+                      }}
+                      onClick={handlePrintInvoice}
+                    >
+                      <Printer size={14} />
+                      Print Invoice
+                    </button>
+
+                    <button
+                      type="button"
+                      className="intake-action-button"
+                      style={{
+                        minHeight: "34px",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        background: "#0f172a",
+                        color: "#fff",
+                        borderRadius: "5px",
+                        border: 0,
+                        cursor: "pointer",
+                      }}
+                      onClick={handleDownloadInvoicePdf}
+                    >
+                      <Download size={14} />
+                      Download PDF
+                    </button>
+                  </div>
 
                   <button
                     type="button"
@@ -1028,29 +1190,55 @@ function WorkOrders(props: {
                     paddingTop: "10px",
                   }}
                 >
-                  <button
-                    type="button"
-                    className="intake-action-button"
-                    style={{
-                      minHeight: "36px",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "6px",
-                      background: "linear-gradient(110deg, #10b981, #059669)",
-                      color: "#fff",
-                      borderRadius: "5px",
-                      border: 0,
-                      cursor: "pointer",
-                      boxShadow: "0 2px 6px rgba(16, 185, 129, 0.25)",
-                    }}
-                    onClick={handlePrintGatePass}
-                  >
-                    <Printer size={15} />
-                    Print Gate Pass
-                  </button>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+                    <button
+                      type="button"
+                      className="intake-action-button"
+                      style={{
+                        minHeight: "36px",
+                        fontSize: "11.5px",
+                        fontWeight: 700,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        background: "linear-gradient(110deg, #10b981, #059669)",
+                        color: "#fff",
+                        borderRadius: "5px",
+                        border: 0,
+                        cursor: "pointer",
+                        boxShadow: "0 2px 6px rgba(16, 185, 129, 0.25)",
+                      }}
+                      onClick={handlePrintGatePass}
+                    >
+                      <Printer size={15} />
+                      Print Gate Pass
+                    </button>
+
+                    <button
+                      type="button"
+                      className="intake-action-button"
+                      style={{
+                        minHeight: "36px",
+                        fontSize: "11.5px",
+                        fontWeight: 700,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        background: "#0f172a",
+                        color: "#fff",
+                        borderRadius: "5px",
+                        border: 0,
+                        cursor: "pointer",
+                        boxShadow: "0 2px 6px rgba(15, 23, 42, 0.2)",
+                      }}
+                      onClick={handleDownloadGatePassPdf}
+                    >
+                      <Download size={15} />
+                      Download PDF
+                    </button>
+                  </div>
 
                   <button
                     type="button"
@@ -1087,13 +1275,12 @@ function WorkOrders(props: {
         )}
       </div>
 
-      {/* Off-screen / Print-only Single-Page Gate Pass */}
+      {/* Off-screen / Print-only Clean Minimalist A4 Gate Pass */}
       {selectedOrder && printDocType === "gatepass" && (
         <div className="printable-tax-invoice-wrapper" id="printable-gate-pass">
-          <div className="printable-tax-invoice">
-            {/* Tax Invoice Document Header */}
-            <div className="tax-invoice-header">
-              <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <div className="printable-tax-invoice clean-a4-doc" style={getDocumentAccentCssVars(docSettings) as any}>
+            <div className="clean-a4-header">
+              <div className="clean-a4-logo">
                 {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
@@ -1101,139 +1288,154 @@ function WorkOrders(props: {
                         ? docSettings.logoUrl
                         : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
-                    alt="Company Logo"
-                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
+                    alt={docSettings?.garageName || "Company Logo"}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
                 )}
+              </div>
+              <div className="clean-a4-company">
                 <div>
-                  <h2>{(docSettings?.garageName || "GARAGE WORKSHOP").toUpperCase()}</h2>
-                  <p>{docSettings?.facilitySubtitle || docSettings?.address || "Automotive Care & Diagnostics Center"}</p>
-                  {(docSettings?.phone || docSettings?.email || docSettings?.crNumber) && (
-                    <p>
-                      {[
-                        docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
-                        docSettings?.email ? `Email: ${docSettings.email}` : null,
-                        docSettings?.crNumber ? `C.R: ${docSettings.crNumber}` : null,
-                        docSettings?.taxNumber ? `Tax/TIN: ${docSettings.taxNumber}` : null,
-                      ].filter(Boolean).join(" · ")}
-                    </p>
-                  )}
+                  <strong>{docSettings?.garageName || "Garage Workshop"}</strong>
+                  {[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).length > 0
+                    ? `, ${Array.from(new Set([docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean))).join(", ")}`
+                    : ""}
                 </div>
-              </div>
-              <div className="tax-invoice-meta">
-                <span className="tax-invoice-badge" style={{ background: "#e1f7ea", color: "#078348", borderColor: "#a7f3d0" }}>
-                  VEHICLE GATE PASS / تصريح خروج مركبة
-                </span>
-                <h3>
-                  GP-{String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0")}
-                </h3>
-                <p>Issue Date: {repairDate || new Date().toLocaleDateString("en-GB")}</p>
-                <p>Work Order: #{selectedOrder.workOrderId || selectedOrder.id}</p>
+                {docSettings?.facilitySubtitle && <div>{docSettings.facilitySubtitle}</div>}
+                {(docSettings?.crNumber || docSettings?.taxNumber) && (
+                  <div>
+                    {[
+                      docSettings?.crNumber ? `Co. Reg. No.: ${docSettings.crNumber}` : null,
+                      docSettings?.taxNumber ? `Tax / VAT No.: ${docSettings.taxNumber}` : null,
+                    ].filter(Boolean).join("   ")}
+                  </div>
+                )}
+                {(docSettings?.email || docSettings?.phone) && (
+                  <div>
+                    {[
+                      docSettings?.email ? `Email: ${docSettings.email}` : null,
+                      docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
+                    ].filter(Boolean).join("   ")}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Customer & Vehicle Grid */}
-            <div className="tax-invoice-grid">
-              <div>
-                <strong>Released To Customer</strong>
-                <div className="party-name">{selectedOrder.customer}</div>
-                <div className="party-detail">Phone: {selectedOrder.customerPhone || "N/A"}</div>
-              </div>
-              <div>
-                <strong>Vehicle Identification</strong>
-                <div className="party-name">{selectedOrder.vehicle}</div>
-                <div className="party-detail">
-                  Plate No: <strong>{selectedOrder.plate || "TBD"}</strong> · Year: {selectedOrder.year || "—"}
-                </div>
-                <div className="party-detail">Assigned Mechanic: {assignedMechanic}</div>
-              </div>
-            </div>
+            <CleanA4HeaderBoxes
+              leftTitle="RELEASED TO:"
+              customerName={selectedOrder.customer}
+              customerPhone={selectedOrder.customerPhone}
+              vehicleDetails={[
+                `${selectedOrder.vehicle}${selectedOrder.year ? ` (${selectedOrder.year})` : ""}`,
+                `Plate: ${selectedOrder.plate || "TBD"}`,
+              ]}
+              advisorOrTech={`Assigned Technician: ${assignedMechanic || "Unassigned"}`}
+              refColumns={[
+                {
+                  header: "GATE PASS NO.",
+                  value: `GP-${String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0")}`,
+                },
+                {
+                  header: "WORK ORDER / REF.",
+                  value: `#${selectedOrder.workOrderId || selectedOrder.id}`,
+                },
+                {
+                  header: "STATUS",
+                  value: "Authorized for Exit",
+                },
+                {
+                  header: "ISSUE DATE",
+                  value: repairDate || new Date().toLocaleDateString("en-GB"),
+                },
+              ]}
+            />
 
-            {/* Security Clearance Table */}
-            <table className="tax-invoice-table">
+            <table className="clean-a4-items-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Inspection &amp; Clearance Verification</th>
-                  <th style={{ textAlign: "center", width: "140px" }}>Verification Status</th>
+                  <th>Inspection &amp; Clearance Verification</th>
+                  <th style={{ textAlign: "right", width: "160px" }}>Status</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td>
                     <div className="item-title">Work Order Service &amp; Repairs Completed</div>
-                    <small className="item-notes">{selectedOrder.service || "General Service / Repair"} - Quality inspected</small>
+                    <div className="item-sub">{selectedOrder.service || "General Service / Repair"} - Quality inspected</div>
                   </td>
-                  <td style={{ textAlign: "center", fontWeight: 700, color: "#078348" }}>VERIFIED &amp; PASSED</td>
+                  <td style={{ textAlign: "right", fontWeight: 700, color: "#15803d" }}>VERIFIED &amp; PASSED</td>
                 </tr>
                 <tr>
                   <td>
                     <div className="item-title">Invoice &amp; Accounting Clearance</div>
-                    <small className="item-notes">Total Amount: {money(selectedOrder.total)} · Billing cleared</small>
+                    <div className="item-sub">Total Amount: {money(selectedOrder.total)} · Billing cleared</div>
                   </td>
-                  <td style={{ textAlign: "center", fontWeight: 700, color: "#078348" }}>CLEARED</td>
+                  <td style={{ textAlign: "right", fontWeight: 700, color: "#15803d" }}>CLEARED</td>
                 </tr>
                 <tr>
                   <td>
                     <div className="item-title">Customer Property &amp; Vehicle Condition Check</div>
-                    <small className="item-notes">Interior / exterior inspected and personal items checked</small>
+                    <div className="item-sub">Interior / exterior inspected and personal items checked</div>
                   </td>
-                  <td style={{ textAlign: "center", fontWeight: 700, color: "#078348" }}>CHECKED</td>
+                  <td style={{ textAlign: "right", fontWeight: 700, color: "#15803d" }}>CHECKED</td>
                 </tr>
                 <tr>
                   <td>
                     <div className="item-title">Vehicle Key &amp; Documents Handover</div>
-                    <small className="item-notes">Handed over to authorized recipient / vehicle owner</small>
+                    <div className="item-sub">Handed over to authorized recipient / vehicle owner</div>
                   </td>
-                  <td style={{ textAlign: "center", fontWeight: 700, color: "#078348" }}>RELEASED</td>
+                  <td style={{ textAlign: "right", fontWeight: 700, color: "#15803d" }}>RELEASED</td>
                 </tr>
               </tbody>
             </table>
 
-            {/* Authorization Summary */}
-            <div className="tax-invoice-totals-wrap" style={{ justifyContent: "space-between", alignItems: "center", gap: "18px", padding: "10px 14px", background: "#fafafa", border: "1px solid #e2e8f0", borderRadius: "6px" }}>
-              <div style={{ fontSize: "10.5px", color: "#475569", flex: 1 }}>
-                <p style={{ margin: "0 0 3px", fontWeight: 700, color: "#0f172a" }}>Workshop Gate Exit Terms:</p>
-                <p style={{ margin: 0 }}>{docSettings?.gatePassDisclaimer || "This document confirms vehicle clearance to depart workshop premises. Handover is complete."}</p>
-              </div>
-              <div className="totals-box" style={{ minWidth: "200px", flexShrink: 0 }}>
-                <div className="total-row grand" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "10px" }}>
-                  <span>Exit Clearance</span>
-                  <span style={{ color: "#078348", fontWeight: 700 }}>APPROVED</span>
+            <div className="clean-a4-totals-wrap">
+              <div className="clean-a4-totals">
+                <div>
+                  <span>Clearance Status</span>
+                  <span style={{ fontWeight: 700, color: "#15803d" }}>CLEARED</span>
+                </div>
+                <div>
+                  <span>Invoice Total</span>
+                  <span>{money(selectedOrder.total)}</span>
+                </div>
+                <div className="clean-total-line">
+                  <span>Gate Exit Approval</span>
+                  <span style={{ color: "#15803d" }}>APPROVED</span>
                 </div>
               </div>
             </div>
 
-            {/* Signatures */}
-            <div className="tax-invoice-footer" style={{ marginTop: "24px" }}>
-              <div>
-                <p className="thank-you">Thank you for trusting {docSettings?.garageName || "us"}!</p>
-                <p className="warranty">For assistance or queries, please contact workshop customer support.</p>
+            {resolveDocumentTermsText("gatepass", docSettings) && (
+              <div className="clean-a4-terms">
+                <h4>Gate Clearance Terms</h4>
+                <p>{resolveDocumentTermsText("gatepass", docSettings)}</p>
               </div>
-              <div style={{ display: "flex", gap: "25px" }}>
-                <div className="signature-box">
-                  <div className="signature-line" />
-                  <span>Customer Received</span>
-                </div>
-                <div className="signature-box">
-                  <div className="signature-line" />
-                  <span>Gate Security / Supervisor</span>
-                </div>
+            )}
+
+            {docSettings?.showSignatureLine !== false && (
+              <div className="clean-a4-signatures">
+                <div><div className="sig-line" /><span>Gate Security / Supervisor</span></div>
+                <div><div className="sig-line" /><span>Customer Received</span></div>
               </div>
-            </div>
+            )}
+
+            <CleanA4Footer
+              docSettings={docSettings}
+              documentTitle="Gate Pass"
+              documentNumber={`GP-${String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0")}`}
+            />
           </div>
         </div>
       )}
 
-      {/* Off-screen / Print-only Single-Page Tax Invoice */}
+      {/* Off-screen / Print-only Clean Minimalist A4 Tax Invoice */}
       {selectedOrder && printDocType === "invoice" && (
         <div className="printable-tax-invoice-wrapper" id="printable-tax-invoice">
-          <div className="printable-tax-invoice">
-            {/* Tax Invoice Document Header */}
-            <div className="tax-invoice-header">
-              <div className="tax-invoice-brand" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <div className="printable-tax-invoice clean-a4-doc" style={getDocumentAccentCssVars(docSettings) as any}>
+            <div className="clean-a4-header">
+              <div className="clean-a4-logo">
                 {docSettings?.showLogoOnPrint !== false && (
                   <img
                     src={
@@ -1241,61 +1443,79 @@ function WorkOrders(props: {
                         ? docSettings.logoUrl
                         : `${import.meta.env.BASE_URL}${docSettings?.logoUrl || "Garage-crm-logo.png"}`
                     }
-                    alt="Company Logo"
-                    style={{ height: "46px", width: "46px", objectFit: "contain", borderRadius: "8px" }}
+                    alt={docSettings?.garageName || "Company Logo"}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = `${import.meta.env.BASE_URL}Garage-crm-logo.png`;
                     }}
                   />
                 )}
+              </div>
+              <div className="clean-a4-company">
                 <div>
-                  <h2 style={{ margin: "0 0 2px", fontSize: "16px", fontWeight: 800, color: "#0f2942" }}>
-                    {docSettings?.garageName || "GARAGE WORKSHOP"}
-                  </h2>
-                  <p style={{ margin: "0 0 1px", fontSize: "10px", color: "#64748b" }}>
-                    {docSettings?.facilitySubtitle || docSettings?.address || "Premier Automotive Care & Service Center"}
-                  </p>
-                  <p style={{ margin: 0, fontSize: "9.5px", color: "#64748b" }}>
-                    {docSettings?.phone ? `Phone: ${docSettings.phone}` : ""}
-                    {docSettings?.email ? ` · Email: ${docSettings.email}` : ""}
-                    {docSettings?.commercialReg ? ` · C.R: ${docSettings.commercialReg}` : ""}
-                    {docSettings?.trn ? ` · TRN: ${docSettings.trn}` : ""}
-                  </p>
+                  <strong>{docSettings?.garageName || "Garage Workshop"}</strong>
+                  {[docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean).length > 0
+                    ? `, ${Array.from(new Set([docSettings?.address, docSettings?.city, docSettings?.country].filter(Boolean))).join(", ")}`
+                    : ""}
                 </div>
-              </div>
-              <div className="tax-invoice-meta">
-                <span className="tax-invoice-badge">TAX INVOICE / فاتورة ضريبية</span>
-                <h3>
-                  INV-{String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0")}
-                </h3>
-                <p>Date: {repairDate || new Date().toLocaleDateString("en-GB")}</p>
-                <p>Work Order: #{selectedOrder.workOrderId || selectedOrder.id}</p>
+                {docSettings?.facilitySubtitle && <div>{docSettings.facilitySubtitle}</div>}
+                {(docSettings?.crNumber || docSettings?.commercialReg || docSettings?.taxNumber || docSettings?.trn) && (
+                  <div>
+                    {[
+                      (docSettings?.crNumber || docSettings?.commercialReg) ? `Co. Reg. No.: ${docSettings?.crNumber || docSettings?.commercialReg}` : null,
+                      (docSettings?.taxNumber || docSettings?.trn) ? `Tax / VAT No.: ${docSettings?.taxNumber || docSettings?.trn}` : null,
+                    ].filter(Boolean).join("   ")}
+                  </div>
+                )}
+                {(docSettings?.email || docSettings?.phone) && (
+                  <div>
+                    {[
+                      docSettings?.email ? `Email: ${docSettings.email}` : null,
+                      docSettings?.phone ? `Phone: ${docSettings.phone}` : null,
+                    ].filter(Boolean).join("   ")}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Customer & Vehicle Grid */}
-            <div className="tax-invoice-grid">
-              <div>
-                <strong>Billed To Customer</strong>
-                <div className="party-name">{selectedOrder.customer}</div>
-                <div className="party-detail">Phone: {selectedOrder.customerPhone || "N/A"}</div>
-              </div>
-              <div>
-                <strong>Vehicle Details</strong>
-                <div className="party-name">{selectedOrder.vehicle}</div>
-                <div className="party-detail">
-                  Plate: {selectedOrder.plate || "TBD"} · Mechanic: {assignedMechanic}
-                </div>
-              </div>
-            </div>
+            <CleanA4HeaderBoxes
+              leftTitle="INVOICE TO:"
+              customerName={selectedOrder.customer}
+              customerPhone={selectedOrder.customerPhone}
+              vehicleDetails={[
+                `${selectedOrder.vehicle}${selectedOrder.year ? ` (${selectedOrder.year})` : ""}`,
+                `Plate: ${selectedOrder.plate || "TBD"}`,
+              ]}
+              advisorOrTech={assignedMechanic ? `Technician: ${assignedMechanic}` : undefined}
+              scopeLabel="Service Scope"
+              scopeValue={selectedOrder.service}
+              refColumns={[
+                {
+                  header: "INVOICE NO.",
+                  value: `INV-${String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0")}`,
+                },
+                {
+                  header: "WORK ORDER / REF.",
+                  value: `#${selectedOrder.workOrderId || selectedOrder.id}`,
+                },
+                {
+                  header: "STATUS",
+                  value: repairStatus,
+                },
+                {
+                  header: "INVOICE DATE",
+                  value: repairDate || new Date().toLocaleDateString("en-GB"),
+                },
+              ]}
+            />
 
-            {/* Service & Items Table */}
-            <table className="tax-invoice-table">
+            <table className="clean-a4-items-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left" }}>Description / Service</th>
-                  <th style={{ textAlign: "center", width: "55px" }}>Qty</th>
-                  <th style={{ textAlign: "right", width: "115px" }}>Amount ({currencyCode})</th>
+                  <th>Description</th>
+                  <th style={{ textAlign: "center", width: "70px" }}>Quantity</th>
+                  <th style={{ textAlign: "right", width: "110px" }}>Price</th>
+                  <th style={{ textAlign: "right", width: "65px" }}>VAT</th>
+                  <th style={{ textAlign: "right", width: "120px" }}>Amount ({currencyCode})</th>
                 </tr>
               </thead>
               <tbody>
@@ -1306,26 +1526,30 @@ function WorkOrders(props: {
                       const price = (part.originalPrice || 0) + (part.commission || 0);
                       return (
                         <tr key={`part-${idx}`}>
-                          <td>
-                            <div className="item-title">{part.name || "Part"}</div>
-                          </td>
+                          <td><div className="item-title">{part.name || "Part"}</div></td>
                           <td style={{ textAlign: "center" }}>1</td>
-                          <td style={{ textAlign: "right", fontWeight: 600 }}>{money(price)}</td>
+                          <td style={{ textAlign: "right" }}>{money(price).replace(/^[A-Za-z]+\s*/, "")}</td>
+                          <td style={{ textAlign: "right" }}>{typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</td>
+                          <td style={{ textAlign: "right", fontWeight: 600 }}>{money(price).replace(/^[A-Za-z]+\s*/, "")}</td>
                         </tr>
                       );
                     })}
                     {(selectedOrder.labourCharges || []).map((labour: any, idx: number) => {
                       const amount = labour.amount || 0;
+                      const hours = labour.hours || 1;
+                      const unitRate = hours > 0 ? amount / hours : amount;
                       return (
                         <tr key={`labour-${idx}`}>
                           <td>
                             <div className="item-title">{labour.service || "Labour"}</div>
                             {technicianNotes && idx === 0 && (
-                              <small className="item-notes">Notes: {technicianNotes}</small>
+                              <div className="item-sub">Notes: {technicianNotes}</div>
                             )}
                           </td>
-                          <td style={{ textAlign: "center" }}>{labour.hours || 1}</td>
-                          <td style={{ textAlign: "right", fontWeight: 600 }}>{money(amount)}</td>
+                          <td style={{ textAlign: "center" }}>{hours}</td>
+                          <td style={{ textAlign: "right" }}>{money(unitRate).replace(/^[A-Za-z]+\s*/, "")}</td>
+                          <td style={{ textAlign: "right" }}>{typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</td>
+                          <td style={{ textAlign: "right", fontWeight: 600 }}>{money(amount).replace(/^[A-Za-z]+\s*/, "")}</td>
                         </tr>
                       );
                     })}
@@ -1334,46 +1558,53 @@ function WorkOrders(props: {
                   <tr>
                     <td>
                       <div className="item-title">{selectedOrder.service || "General Service & Repair"}</div>
-                      {technicianNotes && (
-                        <small className="item-notes">Notes: {technicianNotes}</small>
-                      )}
+                      {technicianNotes && <div className="item-sub">Notes: {technicianNotes}</div>}
                     </td>
                     <td style={{ textAlign: "center" }}>1</td>
-                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(selectedOrder.total)}</td>
+                    <td style={{ textAlign: "right" }}>{money(selectedOrder.total).replace(/^[A-Za-z]+\s*/, "")}</td>
+                    <td style={{ textAlign: "right" }}>{typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }}>{money(selectedOrder.total).replace(/^[A-Za-z]+\s*/, "")}</td>
                   </tr>
                 )}
               </tbody>
             </table>
 
-            {/* Totals Section */}
-            <div className="tax-invoice-totals-wrap">
-              <div className="tax-invoice-totals">
+            <div className="clean-a4-totals-wrap">
+              <div className="clean-a4-totals">
                 <div>
-                  <span>Subtotal</span>
-                  <strong>{money(selectedOrder.total)}</strong>
+                  <span>Subtotal without VAT</span>
+                  <span>{money(selectedOrder.total).replace(/^[A-Za-z]+\s*/, "")}</span>
                 </div>
                 <div>
-                  <span>VAT (5%)</span>
-                  <strong>{money(0)}</strong>
+                  <span>VAT {typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0}%</span>
+                  <span>{money((selectedOrder.total * (typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0)) / 100).replace(/^[A-Za-z]+\s*/, "")}</span>
                 </div>
-                <div className="grand-total-row">
-                  <span>Grand Total</span>
-                  <span>{money(selectedOrder.total)}</span>
+                <div className="clean-total-line">
+                  <span>Total {currencyCode}</span>
+                  <span>{money(selectedOrder.total + (selectedOrder.total * (typeof docSettings?.taxRate === "number" ? docSettings.taxRate : 0)) / 100).replace(/^[A-Za-z]+\s*/, "")}</span>
                 </div>
               </div>
             </div>
 
-            {/* Footer Notes & Signature */}
-            <div className="tax-invoice-footer">
-              <div>
-                <p className="thank-you">Thank you for your business!</p>
-                <p className="warranty">{docSettings?.invoiceFooterNotes || "Warranty valid for 30 days or 1,000 km from service date."}</p>
+            {resolveDocumentTermsText("invoice", docSettings) && (
+              <div className="clean-a4-terms">
+                <h4>Terms &amp; Conditions</h4>
+                <p>{resolveDocumentTermsText("invoice", docSettings)}</p>
               </div>
-              <div className="signature-box">
-                <div className="signature-line" />
-                <span>Authorized Signature</span>
+            )}
+
+            {docSettings?.showSignatureLine !== false && (
+              <div className="clean-a4-signatures">
+                <div><div className="sig-line" /><span>Authorized Signature</span></div>
+                <div><div className="sig-line" /><span>Customer Signature</span></div>
               </div>
-            </div>
+            )}
+
+            <CleanA4Footer
+              docSettings={docSettings}
+              documentTitle="Invoice"
+              documentNumber={`INV-${String((selectedOrder.workOrderId || selectedOrder.id || "1").replace(/^WO-?/, "")).padStart(5, "0")}`}
+            />
           </div>
         </div>
       )}

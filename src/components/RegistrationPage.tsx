@@ -111,7 +111,7 @@ export default function RegistrationPage({ onRegistered, onGoToLogin }: Registra
           invoiceFooterNotes: `Thank you for choosing ${formData.businessName.trim()}. All repairs carry workshop warranty.`,
           gatePassDisclaimer: "The vehicle has passed safety verification inspection and is authorized for release from workshop bays.",
           printerMode: "windows",
-          paperSize: "80mm",
+          paperSize: "A4",
           autoPrint: true,
         };
         localStorage.setItem('garage_crm_settings_v1', JSON.stringify(initialSettings));

@@ -134,15 +134,35 @@ const SettingSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    showQrOnPrint: {
+      type: Boolean,
+      default: true,
+    },
+    footerQrCodeUrl: {
+      type: String,
+      default: '',
+    },
+    footerQrLabel: {
+      type: String,
+      default: 'Pay online',
+    },
+    footerBottomText: {
+      type: String,
+      default: '',
+    },
+    brandColor: {
+      type: String,
+      default: '#ff631c',
+    },
 
-    // Thermal / Windows Printer Defaults
+    // A4 / Thermal / Windows Printer Defaults
     printerMode: {
       type: String,
       default: 'windows',
     },
     paperSize: {
       type: String,
-      default: '80mm',
+      default: 'A4',
     },
     printerName: {
       type: String,
@@ -185,6 +205,7 @@ const SettingSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    strict: false,
   }
 );
 
