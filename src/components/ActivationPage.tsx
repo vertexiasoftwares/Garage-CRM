@@ -15,7 +15,7 @@ import AuthSupportLinks from './AuthSupportLinks';
 interface ActivationPageProps {
   registration: BusinessRegistration;
   license: LicenseStatus;
-  onActivated: () => void;
+  onActivated: (license?: LicenseStatus) => void;
   onGoToLogin?: () => void;
   onResetToRegister?: () => void;
 }
@@ -55,13 +55,13 @@ export default function ActivationPage({
     setSuccessMsg('');
 
     try {
-      const res = await licenseService.activate(key);
+      const res = await licenseService.activate(key, registration.businessId);
       setLicense(res.license);
       if (res.license.accessAllowed) {
         showToast('License activated successfully! Welcome to Garage CRM.', 'success');
         setSuccessMsg('License activated successfully! Redirecting to sign in...');
         setTimeout(() => {
-          onActivated();
+          onActivated(res.license);
         }, 1000);
       } else {
         const msg = res.license.message || 'Key accepted, but access is not granted. Contact company.';
@@ -83,13 +83,13 @@ export default function ActivationPage({
     setSuccessMsg('');
 
     try {
-      const res = await licenseService.refresh();
+      const res = await licenseService.refresh(registration.businessId);
       setLicense(res.license);
       if (res.license.accessAllowed) {
         showToast('License verified successfully!', 'success');
         setSuccessMsg('License verified successfully! Redirecting to sign in...');
         setTimeout(() => {
-          onActivated();
+          onActivated(res.license);
         }, 1000);
       } else {
         const msg = res.license.message || 'A license key is required. Contact company.';

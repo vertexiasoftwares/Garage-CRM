@@ -47,10 +47,29 @@ const License = {
 };
 
 const CLOUD_API_URL = process.env.MEDKIT_CLOUD_API_URL || 'https://iaqevipmygglullkzzsf.supabase.co/functions/v1/medkit-api';
+const PRODUCT_ID = 'garage-crm';
 const COMPANY_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAko1NXv+rCcEV5i+tiDXiB/wm8HI3hS6nkgGNe5aiLdQ=
 -----END PUBLIC KEY-----
 `;
+
+function sanitizeContact(contact) {
+  if (!contact || typeof contact !== 'object') {
+    return {
+      companyName: 'Vertexia',
+      phone: '+92 317 2981931',
+      whatsapp: '+923172981931',
+      email: 'support@vertexiaagency.com',
+      instructions: 'Contact company support with your Registration ID to obtain or renew your license key.',
+    };
+  }
+  return {
+    ...contact,
+    instructions: typeof contact.instructions === 'string'
+      ? contact.instructions.replace(/\bpharmacy\b/gi, 'workshop')
+      : 'Contact company support with your Registration ID to obtain or renew your license key.',
+  };
+}
 
 const BUNDLED_DATA_DIR = path.join(__dirname, '..', 'data');
 const DATA_DIR = process.env.VERCEL ? path.join(os.tmpdir(), 'garage-crm-data') : BUNDLED_DATA_DIR;
@@ -141,8 +160,42 @@ class LicenseManager {
     writeJsonFile(LOCAL_STORE_PATH, this.localStore);
   }
 
-  async callCloudApi(action, payload) {
-    const proof = createProof(action, payload, this.identity);
+  async getStoredDeviceContext(businessId) {
+    try {
+      if (mongoose.connection && mongoose.connection.readyState === 1 && businessId) {
+        const doc = await License.findOne({ businessId });
+        if (doc) {
+          return {
+            deviceIdentity: doc.deviceIdentity || null,
+            deviceId: doc.deviceId || this.deviceId,
+          };
+        }
+      }
+    } catch (_) {}
+    const localReg = this.localStore?.registration;
+    if (localReg && (!businessId || localReg.businessId === businessId)) {
+      return {
+        deviceIdentity: localReg.deviceIdentity || null,
+        deviceId: localReg.deviceId || this.deviceId,
+      };
+    }
+    return { deviceIdentity: null, deviceId: this.deviceId };
+  }
+
+  getEffectiveIdentity(reg) {
+    if (reg && reg.deviceIdentity && reg.deviceIdentity.publicKey && reg.deviceIdentity.privateKey) {
+      return {
+        publicKey: reg.deviceIdentity.publicKey,
+        privateKey: reg.deviceIdentity.privateKey,
+        machineId: reg.deviceIdentity.machineId || this.machineId,
+      };
+    }
+    return this.identity;
+  }
+
+  async callCloudApi(action, payload, identityOverride = null) {
+    const signingIdentity = identityOverride || this.identity;
+    const proof = createProof(action, { product: PRODUCT_ID, ...payload }, signingIdentity);
     const url = `${CLOUD_API_URL}/license-api/${action}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
@@ -251,22 +304,21 @@ class LicenseManager {
         expires_at: reg.expiresAt && !isNaN(new Date(reg.expiresAt).getTime())
           ? new Date(reg.expiresAt).toISOString()
           : null,
+        last_verified_at: reg.lastVerifiedAt && !isNaN(new Date(reg.lastVerifiedAt).getTime())
+          ? new Date(reg.lastVerifiedAt).toISOString()
+          : null,
         key_hint: reg.licenseKey ? reg.licenseKey.slice(-8) : null,
         message:
           effectiveStatus === 'ACTIVE'
             ? 'License active and verified.'
             : effectiveStatus === 'SUSPENDED'
             ? 'Access paused by company. Contact support to resume access.'
+            : effectiveStatus === 'DEVICE_RELEASED'
+            ? 'This device was released. Re-activate with your license key.'
             : effectiveStatus === 'EXPIRED'
             ? 'License has expired. Please renew with the company.'
             : 'Enter the license key provided by company to activate.',
-        contact: reg.companyContact || {
-          companyName: 'Vertexia',
-          phone: '+92 317 2981931',
-          whatsapp: '+923172981931',
-          email: 'support@vertexiaagency.com',
-          instructions: 'Contact company support with your Registration ID to obtain or renew your license key.',
-        },
+        contact: sanitizeContact(reg.companyContact),
       },
     };
   }
@@ -294,6 +346,11 @@ class LicenseManager {
       email: (formData.email || '').trim(),
       city: formData.city.trim(),
       deviceId: this.deviceId,
+      deviceIdentity: {
+        publicKey: this.identity.publicKey,
+        privateKey: this.identity.privateKey,
+        machineId: this.identity.machineId,
+      },
       status: 'ACTIVATION_REQUIRED',
       licenseType: 'PERMANENT',
       isSetupCompleted: true,
@@ -330,10 +387,10 @@ class LicenseManager {
     });
 
     if (cloudRes.ok && cloudRes.data?.contact) {
-      record.companyContact = cloudRes.data.contact;
+      record.companyContact = sanitizeContact(cloudRes.data.contact);
       this.persistLocalStore({ registration: record });
       try {
-        await License.updateOne({ businessId }, { companyContact: cloudRes.data.contact });
+        await License.updateOne({ businessId }, { companyContact: record.companyContact });
       } catch (_) {}
     }
 
@@ -346,17 +403,22 @@ class LicenseManager {
       throw new Error('Invalid license key format. Expected format: MK-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX');
     }
 
-    const reg = (await this.getStatus()).registration;
+    const statusBefore = await this.getStatus();
+    const reg = statusBefore.registration;
     if (!reg || !reg.businessId) {
       throw new Error('Please complete garage registration first.');
     }
+
+    const storedCtx = await this.getStoredDeviceContext(reg.businessId);
+    const activeIdentity = this.getEffectiveIdentity({ deviceIdentity: storedCtx.deviceIdentity });
+    const activeDeviceId = deviceIdFor(activeIdentity.publicKey, activeIdentity.machineId);
 
     // Call Cloud API to verify key
     const cloudRes = await this.callCloudApi('activate', {
       businessId: reg.businessId,
       key: normalizedKey,
       deviceName: os.hostname(),
-    });
+    }, activeIdentity);
 
     let activatedLicense = null;
     if (cloudRes.ok && cloudRes.data?.receipt) {
@@ -397,9 +459,18 @@ class LicenseManager {
       licenseKey: normalizedKey,
       keyHash: hash(normalizedKey),
       receipt: activatedLicense.receipt || '',
+      deviceId: activeDeviceId,
+      deviceIdentity: {
+        publicKey: activeIdentity.publicKey,
+        privateKey: activeIdentity.privateKey,
+        machineId: activeIdentity.machineId,
+      },
       activatedAt: new Date(),
       lastVerifiedAt: new Date(),
     };
+    if (cloudRes.data?.contact) {
+      updateFields.companyContact = sanitizeContact(cloudRes.data.contact);
+    }
 
     this.persistLocalStore({
       registration: { ...reg, ...updateFields },
@@ -424,33 +495,76 @@ class LicenseManager {
       return statusObj;
     }
 
+    const storedCtx = await this.getStoredDeviceContext(reg.businessId);
+    const activeIdentity = this.getEffectiveIdentity({ deviceIdentity: storedCtx.deviceIdentity });
+    const activeDeviceId = deviceIdFor(activeIdentity.publicKey, activeIdentity.machineId);
+
     const cloudRes = await this.callCloudApi('refresh', {
       businessId: reg.businessId,
-    });
+    }, activeIdentity);
 
     if (cloudRes.ok && cloudRes.data?.receipt) {
       try {
         const decoded = decodeSigned(cloudRes.data.receipt, COMPANY_PUBLIC_KEY);
+        // If running on a stateless host without the original deviceIdentity keypair, avoid falsely
+        // downgrading an already-activated license back to ACTIVATION_REQUIRED on deviceId mismatch.
+        if (
+          decoded.status === 'ACTIVATION_REQUIRED' &&
+          lic.status === 'ACTIVE' &&
+          storedCtx.deviceId &&
+          activeDeviceId !== storedCtx.deviceId
+        ) {
+          console.warn('[LICENSE] Cloud refresh returned ACTIVATION_REQUIRED due to different ephemeral deviceId; keeping stored ACTIVE status.');
+          return statusObj;
+        }
         const updateFields = {
           status: decoded.status,
           licenseType: decoded.permanent ? 'PERMANENT' : 'DATED',
           expiresAt: decoded.expiresAt ? new Date(decoded.expiresAt) : null,
+          receipt: cloudRes.data.receipt,
           lastVerifiedAt: new Date(),
         };
+        if (cloudRes.data?.contact) {
+          updateFields.companyContact = sanitizeContact(cloudRes.data.contact);
+        }
         this.persistLocalStore({
           registration: { ...reg, ...updateFields },
         });
         await License.updateOne({ businessId: reg.businessId }, updateFields).catch(() => {});
       } catch (_) {}
-    } else if (cloudRes.status === 423 || cloudRes.status === 403) {
-      // License was suspended or released on dashboard
-      const updateFields = {
-        status: cloudRes.data?.code === 'DEVICE_RELEASED' ? 'DEVICE_RELEASED' : 'SUSPENDED',
-      };
-      this.persistLocalStore({
-        registration: { ...reg, ...updateFields },
-      });
-      await License.updateOne({ businessId: reg.businessId }, updateFields).catch(() => {});
+    } else {
+      const errCode = String(cloudRes.data?.code || '').toUpperCase();
+      const errMsg = String(cloudRes.data?.message || '');
+      if (errCode === 'PRODUCT_MISMATCH') {
+        console.warn('[LICENSE] Ignoring cloud PRODUCT_MISMATCH during refresh:', errMsg);
+        return statusObj;
+      }
+      const isExplicitLock =
+        cloudRes.status === 423 ||
+        errCode === 'DEVICE_RELEASED' ||
+        errCode === 'SUSPENDED' ||
+        errCode === 'LICENSE_SUSPENDED' ||
+        errCode === 'REVOKED' ||
+        errCode === 'PAUSED' ||
+        errCode === 'EXPIRED' ||
+        errCode === 'LICENSE_EXPIRED' ||
+        (cloudRes.status === 403 && /suspend|pause|revoke|release|locked|disabled/i.test(errMsg));
+
+      if (isExplicitLock) {
+        const nextStatus =
+          errCode === 'DEVICE_RELEASED'
+            ? 'DEVICE_RELEASED'
+            : errCode === 'EXPIRED' || errCode === 'LICENSE_EXPIRED'
+            ? 'EXPIRED'
+            : 'SUSPENDED';
+        const updateFields = {
+          status: nextStatus,
+        };
+        this.persistLocalStore({
+          registration: { ...reg, ...updateFields },
+        });
+        await License.updateOne({ businessId: reg.businessId }, updateFields).catch(() => {});
+      }
     }
 
     return await this.getStatus();

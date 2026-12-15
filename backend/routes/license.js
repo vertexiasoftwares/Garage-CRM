@@ -6,6 +6,22 @@ const User = require('../models/User');
 const Setting = require('../models/Setting');
 const { requireAuth, requireRole } = require('../middleware/authMiddleware');
 const { runWithTenant } = require('../utils/tenantModels');
+const { switchDatabase } = require('../config/db');
+
+async function ensureTenantContextIfMissing(businessId) {
+  const current = await licenseManager.getStatus();
+  if (current.isRegistered || !businessId) return current;
+  try {
+    const workshop = await centralDirectory.findWorkshop(String(businessId).trim());
+    if (workshop && workshop.databaseName) {
+      await switchDatabase(workshop.databaseName);
+      return await licenseManager.getStatus();
+    }
+  } catch (err) {
+    console.warn('[LICENSE] Could not restore workshop DB context:', err.message);
+  }
+  return current;
+}
 
 const ALL_TABS = [
   'Dashboard',
@@ -25,13 +41,19 @@ const ALL_TABS = [
 // Get status (with automatic cloud synchronization)
 router.get('/status', async (req, res) => {
   try {
-    const current = await licenseManager.getStatus();
+    const current = await ensureTenantContextIfMissing(req.query.businessId);
+    const lastVerifiedMs = current.license?.last_verified_at
+      ? new Date(current.license.last_verified_at).getTime()
+      : 0;
+    const verifiedRecently = lastVerifiedMs > 0 && (Date.now() - lastVerifiedMs) < 60000;
+
     if (
       current.isRegistered &&
       current.registration?.businessId &&
       current.license?.status !== 'ACTIVATION_REQUIRED' &&
       current.license?.status !== 'UNREGISTERED' &&
-      current.license?.key_hint
+      current.license?.key_hint &&
+      !verifiedRecently
     ) {
       try {
         const refreshPromise = licenseManager.refresh();
@@ -168,11 +190,12 @@ router.post('/register', async (req, res) => {
 // Activate license with key
 router.post('/activate', async (req, res) => {
   try {
-    const { key } = req.body;
+    const { key, businessId } = req.body;
     if (!key || typeof key !== 'string') {
       return res.status(400).json({ success: false, message: 'Please provide a valid license key.' });
     }
 
+    await ensureTenantContextIfMissing(businessId);
     const result = await licenseManager.activate(key);
 
     // Sync license activation into Central Directory
@@ -199,7 +222,16 @@ router.post('/activate', async (req, res) => {
 // Refresh / Verify license
 router.post('/refresh', async (req, res) => {
   try {
+    await ensureTenantContextIfMissing(req.body?.businessId || req.query?.businessId);
     const result = await licenseManager.refresh();
+    if (result.registration?.businessId && result.license) {
+      await centralDirectory.updateWorkshopLicense(result.registration.businessId, {
+        status: result.license.status,
+        licenseType: result.license.license_type,
+        expiresAt: result.license.expires_at,
+        licenseKey: result.registration.licenseKey || undefined,
+      }).catch(() => {});
+    }
     res.json({
       success: true,
       ...result,

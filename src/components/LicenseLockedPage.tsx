@@ -75,7 +75,7 @@ export default function LicenseLockedPage({
     setSuccessMsg('');
 
     try {
-      const res = await licenseService.activate(key.trim());
+      const res = await licenseService.activate(key.trim(), businessId !== 'UNREGISTERED' ? businessId : undefined);
       if (res.license?.accessAllowed) {
         setLicense(res.license);
         setSuccessMsg('License renewed successfully! Unlocking your workshop...');
@@ -103,7 +103,7 @@ export default function LicenseLockedPage({
     setSuccessMsg('');
 
     try {
-      const res = await licenseService.refresh();
+      const res = await licenseService.refresh(businessId !== 'UNREGISTERED' ? businessId : undefined);
       if (res.license?.accessAllowed) {
         setLicense(res.license);
         setSuccessMsg('Active license verified from agency cloud! Unlocking...');
@@ -135,6 +135,12 @@ export default function LicenseLockedPage({
         minute: '2-digit',
       })
     : 'Period Elapsed';
+  const isSuspended = license.status === 'SUSPENDED';
+  const isDeviceReleased = license.status === 'DEVICE_RELEASED';
+  const contactInstructions = (
+    contact.instructions ||
+    'Share your Registration ID with Vertexia Agency to renew your software license key.'
+  ).replace(/\bpharmacy\b/gi, 'workshop');
 
   return (
     <div
@@ -211,7 +217,11 @@ export default function LicenseLockedPage({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <ShieldAlert size={20} />
             <strong style={{ fontSize: '13px', letterSpacing: '0.4px', textTransform: 'uppercase' }}>
-              Software License Expired • Workshop Access Paused
+              {isSuspended
+                ? 'Workshop Access Paused • License Verification Required'
+                : isDeviceReleased
+                ? 'Device Released • Re-Activation Required'
+                : 'Software License Expired • Workshop Access Paused'}
             </strong>
           </div>
           <span
@@ -250,8 +260,21 @@ export default function LicenseLockedPage({
               Access Paused by Software Provider
             </h1>
             <p style={{ margin: '8px 0 0', fontSize: '13px', color: '#64748b', lineHeight: 1.5 }}>
-              The software license period for <strong style={{ color: '#0f172a' }}>{businessName}</strong> ended on{' '}
-              <span style={{ color: '#ea580c', fontWeight: 700 }}>{expiryFormatted}</span>. Workshop operations, POS, and job bookings are temporarily locked.
+              {isSuspended ? (
+                <>
+                  Workshop access for <strong style={{ color: '#0f172a' }}>{businessName}</strong> is currently paused by your software provider.
+                </>
+              ) : isDeviceReleased ? (
+                <>
+                  This device registration for <strong style={{ color: '#0f172a' }}>{businessName}</strong> was released. Please re-enter your license key to activate this terminal.
+                </>
+              ) : (
+                <>
+                  The software license period for <strong style={{ color: '#0f172a' }}>{businessName}</strong> ended on{' '}
+                  <span style={{ color: '#ea580c', fontWeight: 700 }}>{expiryFormatted}</span>.
+                </>
+              )}{' '}
+              Workshop operations, POS, and job bookings are temporarily locked.
             </p>
           </div>
 
@@ -332,7 +355,7 @@ export default function LicenseLockedPage({
             </div>
 
             <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
-              {contact.instructions || 'Share your Registration ID with Vertexia Agency to renew your software license key.'}
+              {contactInstructions}
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>

@@ -1158,8 +1158,16 @@ function App() {
           <ActivationPage
             registration={systemState.registration || { businessId: '', businessName: '', businessType: '', ownerName: '', phone: '', city: '' }}
             license={systemState.license || { status: 'ACTIVATION_REQUIRED', accessAllowed: false }}
-            onActivated={() => {
-              licenseService.getStatus().then(res => {
+            onActivated={(activatedLicense) => {
+              if (activatedLicense && activatedLicense.accessAllowed) {
+                setSystemState(prev => ({
+                  ...prev,
+                  license: activatedLicense,
+                  showActivationOverride: false,
+                }));
+                return;
+              }
+              licenseService.getStatus(systemState.registration?.businessId).then(res => {
                 setSystemState(prev => ({
                   ...prev,
                   license: res.license,

@@ -47,6 +47,10 @@ const LicenseSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    deviceIdentity: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     status: {
       type: String,
       enum: ['ACTIVATION_REQUIRED', 'ACTIVE', 'EXPIRED', 'SUSPENDED', 'DEVICE_RELEASED'],

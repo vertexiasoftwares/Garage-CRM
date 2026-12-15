@@ -70,10 +70,23 @@ function verifyLicenseExpiry(lic?: LicenseStatus): LicenseStatus | undefined {
   return lic;
 }
 
+function getCachedBusinessId(): string | undefined {
+  try {
+    const raw = localStorage.getItem('garage_registration_cache');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return parsed?.businessId || undefined;
+    }
+  } catch (_) {}
+  return undefined;
+}
+
 export const licenseService = {
-  async getStatus(): Promise<SystemStatusResponse> {
+  async getStatus(businessId?: string): Promise<SystemStatusResponse> {
     try {
-      const res = await fetch(`${API_BASE}/license/status`);
+      const bizId = businessId || getCachedBusinessId();
+      const qs = bizId ? `?businessId=${encodeURIComponent(bizId)}` : '';
+      const res = await fetch(`${API_BASE}/license/status${qs}`);
       if (res.ok) {
         const data = await res.json();
         if (data.license) {
@@ -154,15 +167,22 @@ export const licenseService = {
     return data;
   },
 
-  async activate(key: string): Promise<SystemStatusResponse> {
+  async activate(key: string, businessId?: string): Promise<SystemStatusResponse> {
+    const bizId = businessId || getCachedBusinessId();
     const res = await fetch(`${API_BASE}/license/activate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: key.trim().toUpperCase() }),
+      body: JSON.stringify({
+        key: key.trim().toUpperCase(),
+        ...(bizId ? { businessId: bizId } : {}),
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data.message || 'Activation failed.');
+    }
+    if (data.registration) {
+      localStorage.setItem('garage_registration_cache', JSON.stringify(data.registration));
     }
     if (data.license) {
       localStorage.setItem('garage_license_cache', JSON.stringify(data.license));
@@ -170,10 +190,12 @@ export const licenseService = {
     return data;
   },
 
-  async refresh(): Promise<SystemStatusResponse> {
+  async refresh(businessId?: string): Promise<SystemStatusResponse> {
+    const bizId = businessId || getCachedBusinessId();
     const res = await fetch(`${API_BASE}/license/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bizId ? { businessId: bizId } : {}),
     });
     const data = await res.json();
     if (!res.ok) {
