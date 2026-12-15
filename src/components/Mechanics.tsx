@@ -152,7 +152,7 @@ export const Mechanics: React.FC<MechanicsProps> = ({
     mechanicsApi
       .getAll({ limit: 100 })
       .then((res) => {
-        if (res.data && res.data.length > 0) {
+        if (Array.isArray(res.data)) {
           const merged = res.data.map((m: any, idx: number) => ({
             ...m,
             id: m.id || m.mechanicId || `MEC-${1001 + idx}`,
@@ -239,10 +239,13 @@ export const Mechanics: React.FC<MechanicsProps> = ({
     try {
       const targetId = deletingMechanic.id || deletingMechanic.mechanicId || "";
       await mechanicsApi.delete(targetId);
-      setMechanics((prev) => prev.filter((m) => m.id !== targetId));
-      if (selectedId === targetId) {
-        setSelectedId(mechanics[0]?.id || "");
-      }
+      setMechanics((prev) => {
+        const remaining = prev.filter((m) => m.id !== targetId && (m as any)._id !== targetId);
+        if (selectedId === targetId) {
+          setSelectedId(remaining[0]?.id || "");
+        }
+        return remaining;
+      });
       notify(`Technician "${deletingMechanic.name}" removed.`);
       setDeletingMechanic(null);
     } catch (err: any) {

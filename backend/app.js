@@ -8,7 +8,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 
 const errorHandler = require('./middleware/errorHandler');
-const { requireAuth } = require('./middleware/authMiddleware');
+const { requireAuth, requireActiveLicense } = require('./middleware/authMiddleware');
 const { corsOptions } = require('./utils/corsConfig');
 
 // Route imports
@@ -24,7 +24,6 @@ const reportRoutes = require('./routes/reports');
 const authRoutes = require('./routes/auth');
 const licenseRoutes = require('./routes/license');
 const settingsRoutes = require('./routes/settings');
-const licenseManager = require('./services/licenseManager');
 
 const app = express();
 
@@ -51,38 +50,15 @@ app.use('/api/auth', authRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/settings', requireAuth, settingsRoutes);
 
-// License validation gate for all workshop operations
-app.use('/api', async (req, res, next) => {
-  if (req.path.startsWith('/auth') || req.path.startsWith('/license') || req.path === '/health') {
-    return next();
-  }
-  if (req.user && req.user.isRemoteSession) {
-    return next();
-  }
-  try {
-    const status = await licenseManager.getStatus();
-    if (!status.license || !status.license.accessAllowed) {
-      return res.status(423).json({
-        success: false,
-        code: 'LICENSE_LOCKED',
-        status: status.license?.status || 'LOCKED',
-        message: status.license?.message || 'Software license has expired or is locked. Please renew with Vertexia.',
-        license: status.license,
-      });
-    }
-  } catch (_) {}
-  next();
-});
-
-app.use('/api/customers', requireAuth, customerRoutes);
-app.use('/api/vehicles', requireAuth, vehicleRoutes);
-app.use('/api/work-orders', requireAuth, workOrderRoutes);
-app.use('/api/quotations', requireAuth, quotationRoutes);
-app.use('/api/invoices', requireAuth, invoiceRoutes);
-app.use('/api/parts', requireAuth, partRoutes);
-app.use('/api/mechanics', requireAuth, mechanicRoutes);
-app.use('/api/transactions', requireAuth, transactionRoutes);
-app.use('/api/reports', requireAuth, reportRoutes);
+app.use('/api/customers', requireAuth, requireActiveLicense, customerRoutes);
+app.use('/api/vehicles', requireAuth, requireActiveLicense, vehicleRoutes);
+app.use('/api/work-orders', requireAuth, requireActiveLicense, workOrderRoutes);
+app.use('/api/quotations', requireAuth, requireActiveLicense, quotationRoutes);
+app.use('/api/invoices', requireAuth, requireActiveLicense, invoiceRoutes);
+app.use('/api/parts', requireAuth, requireActiveLicense, partRoutes);
+app.use('/api/mechanics', requireAuth, requireActiveLicense, mechanicRoutes);
+app.use('/api/transactions', requireAuth, requireActiveLicense, transactionRoutes);
+app.use('/api/reports', requireAuth, requireActiveLicense, reportRoutes);
 
 // ─── Static Frontend Serving (if dist exists) ────────────────────────────────
 let distPath = path.join(__dirname, '..', 'dist');

@@ -12,6 +12,7 @@
 const { verifyToken } = require('../utils/jwt');
 const { tenantStorage, getTenantModels } = require('../utils/tenantModels');
 const { getStoredDatabaseName } = require('../config/db');
+require('../models/License');
 
 function extractBearerToken(req) {
   const authHeader = req.headers.authorization || req.headers.Authorization;
@@ -138,8 +139,66 @@ function requireRole(allowedRoles = []) {
   };
 }
 
+async function requireActiveLicense(req, res, next) {
+  try {
+    // 1. Check tenant-scoped License model (set by requireAuth via AsyncLocalStorage / req.models)
+    const TenantLicense = req.models && req.models.License;
+    if (TenantLicense) {
+      const licenseDoc = await TenantLicense.findOne().sort({ createdAt: -1 }).catch(() => null);
+      if (licenseDoc) {
+        const statusStr = licenseDoc.status || 'ACTIVE';
+        const isDatedExpired =
+          licenseDoc.licenseType !== 'PERMANENT' &&
+          licenseDoc.expiresAt &&
+          new Date(licenseDoc.expiresAt).getTime() <= Date.now();
+        if (
+          statusStr === 'SUSPENDED' ||
+          statusStr === 'EXPIRED' ||
+          statusStr === 'DEVICE_RELEASED' ||
+          isDatedExpired
+        ) {
+          return res.status(423).json({
+            success: false,
+            code: 'LICENSE_LOCKED',
+            status: isDatedExpired ? 'EXPIRED' : statusStr,
+            message:
+              isDatedExpired || statusStr === 'EXPIRED'
+                ? 'License has expired. Please renew with Vertexia.'
+                : 'Software license is paused or released. Contact Vertexia support.',
+          });
+        }
+        if (statusStr === 'ACTIVE') {
+          return next();
+        }
+      }
+    }
+
+    // 2. Remote cloud sessions already verified central workshop license at login
+    if (req.user && req.user.isRemoteSession) {
+      return next();
+    }
+
+    // 3. Fallback for local desktop installations
+    const licenseManager = require('../services/licenseManager');
+    const status = await licenseManager.getStatus();
+    if (!status.license || !status.license.accessAllowed) {
+      return res.status(423).json({
+        success: false,
+        code: 'LICENSE_LOCKED',
+        status: status.license?.status || 'LOCKED',
+        message: status.license?.message || 'Software license has expired or is locked. Please renew with Vertexia.',
+        license: status.license,
+      });
+    }
+  } catch (err) {
+    console.warn('[LICENSE GATE] Check notice:', err.message);
+  }
+  next();
+}
+
 module.exports = {
   requireAuth,
   requireRole,
+  requireActiveLicense,
   extractBearerToken,
 };
