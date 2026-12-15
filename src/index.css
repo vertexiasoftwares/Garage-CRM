@@ -2,6 +2,17 @@
 @import "tailwindcss";
 
 /* Clean A4 Professional Print Styles - Eliminates any dark shell or blueish background */
+@media screen {
+  .print-only-a4-footer {
+    display: none !important;
+  }
+}
+
+@media print {
+  .print-only-a4-footer {
+    display: block !important;
+  }
+}
 @media print {
   @page {
     size: A4 portrait;

@@ -3593,11 +3593,13 @@ function NewIntake(props: {
               </div>
             )}
 
-            <CleanA4Footer
-              docSettings={docSettings}
-              documentTitle={step >= 8 ? "Invoice" : step === 7 ? "Job Card" : "Quotation"}
-              documentNumber={step >= 8 ? invoiceNumber : step === 7 ? (form.workOrder || "WO") : quoteNumber}
-            />
+            <div className="print-only-a4-footer">
+              <CleanA4Footer
+                docSettings={docSettings}
+                documentTitle={step >= 8 ? "Invoice" : step === 7 ? "Job Card" : "Quotation"}
+                documentNumber={step >= 8 ? invoiceNumber : step === 7 ? (form.workOrder || "WO") : quoteNumber}
+              />
+            </div>
           </article>
 
           <div className="intake-preview-controls no-print" aria-hidden="true">
@@ -3632,7 +3634,13 @@ function NewIntake(props: {
                 resetForm(true);
                 notify("New intake form initialized.");
               }}
-              style={{ background: "linear-gradient(110deg, #ff631c, #f04c08)", color: "#ffffff", border: 0 }}
+              style={{
+                gridColumn: "1 / -1",
+                width: "100%",
+                background: "linear-gradient(110deg, #ff631c, #f04c08)",
+                color: "#ffffff",
+                border: 0,
+              }}
             >
               <Plus size={16} />
               + New Intake

@@ -10,8 +10,8 @@
 
 #define MyAppName "Vertexia Garage CRM"
 #define MyAppPublisher "Vertexia"
-#define MyAppVersion "2.0.0"
-#define MyAppCustomerVersion "Version 2.0"
+#define MyAppVersion "2.0.2"
+#define MyAppCustomerVersion "Version 2.0.2"
 #define MyAppExeName "Garage CRM Suite.exe"
 #define MyAppURL "https://vertexiasystem.tech"
 #define MyPackageDir "desktop-release\win-unpacked"
@@ -28,7 +28,7 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 
-VersionInfoVersion=2.0.0.0
+VersionInfoVersion=2.0.2.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Installer
 VersionInfoProductName={#MyAppName}
@@ -43,7 +43,7 @@ MinVersion=10.0
 DisableProgramGroupPage=yes
 
 OutputDir=dist-installer
-OutputBaseFilename=Vertexia-Garage-CRM-2.0.0-Setup
+OutputBaseFilename=Vertexia-Garage-CRM-Desktop-2.0.2-Setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

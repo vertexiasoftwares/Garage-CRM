@@ -1,9 +1,9 @@
 {
   "name": "vertexia-garage-crm",
-  "productName": "Vertexia Garage CRM",
+  "productName": "Vertexia Garage CRM Suite",
   "private": true,
-  "version": "2.0.1",
-  "description": "Vertexia Garage CRM - Version 2.0.1",
+  "version": "2.0.2",
+  "description": "Vertexia Garage CRM Suite - Version 2.0.2",
   "author": "Vertexia",
   "main": "electron/main.cjs",
   "type": "module",

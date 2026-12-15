@@ -340,7 +340,7 @@ export default function LoginPage({
           </form>
 
           <p className="text-[11px] text-slate-400 text-center uppercase font-bold tracking-widest mt-8">
-            Vertexia Garage CRM · Version 2.0.1
+            Vertexia Garage CRM Suite · Version 2.0.2
           </p>
         </div>
       </div>

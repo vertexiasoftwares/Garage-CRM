@@ -29,6 +29,226 @@ import { settingsApi } from "../lib/api";
 import type { ReceiptData } from "../utils/thermalPrinter";
 import { DEFAULT_CRM_BRAND_COLOR, extractBrandColorFromImage } from "../utils/documentPdf";
 
+const SCHEDULE_DAYS = ["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"] as const;
+
+const format12Hour = (time24: string): string => {
+  const [hStr, mStr] = (time24 || "08:00").split(":");
+  let h = parseInt(hStr, 10);
+  if (isNaN(h)) h = 8;
+  const suffix = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${(mStr || "00").padStart(2, "0")} ${suffix}`;
+};
+
+const formatScheduleString = (openDays: string[], startTime: string, endTime: string): string => {
+  if (openDays.length === 0) {
+    return "Closed";
+  }
+  const timeRange = `${format12Hour(startTime)} – ${format12Hour(endTime)}`;
+  if (openDays.length === 7) {
+    return `Daily: ${timeRange}`;
+  }
+  const closedDays = SCHEDULE_DAYS.filter((d) => !openDays.includes(d));
+  const orderedOpen = SCHEDULE_DAYS.filter((d) => openDays.includes(d));
+
+  // Build readable consecutive range label if contiguous (e.g., Sat – Thu)
+  let dayLabel = orderedOpen.join(", ");
+  if (orderedOpen.length >= 3) {
+    const indices = orderedOpen.map((d) => SCHEDULE_DAYS.indexOf(d));
+    const isContiguous = indices.every((val, i) => i === 0 || val === indices[i - 1] + 1);
+    if (isContiguous) {
+      dayLabel = `${orderedOpen[0]} – ${orderedOpen[orderedOpen.length - 1]}`;
+    } else if (closedDays.length === 1) {
+      const closedIdx = SCHEDULE_DAYS.indexOf(closedDays[0]);
+      const nextIdx = (closedIdx + 1) % 7;
+      const prevIdx = (closedIdx + 6) % 7;
+      dayLabel = `${SCHEDULE_DAYS[nextIdx]} – ${SCHEDULE_DAYS[prevIdx]}`;
+    }
+  }
+  const closedNote = closedDays.length > 0 && closedDays.length <= 2 ? ` (${closedDays.join(", ")} Closed)` : "";
+  return `${dayLabel}: ${timeRange}${closedNote}`;
+};
+
+const to24Hour = (hourStr: string, minStr: string, meridiem: string): string => {
+  let h = parseInt(hourStr, 10) || 8;
+  const m = (minStr || "00").padStart(2, "0");
+  const mer = meridiem.toUpperCase();
+  if (mer === "PM" && h < 12) h += 12;
+  if (mer === "AM" && h === 12) h = 0;
+  return `${String(h).padStart(2, "0")}:${m}`;
+};
+
+const ScheduleBuilderControl: React.FC<{
+  value: string;
+  onChange: (nextVal: string) => void;
+}> = ({ value, onChange }) => {
+  const [openDays, setOpenDays] = useState<string[]>(["Sat", "Sun", "Mon", "Tue", "Wed", "Thu"]);
+  const [startTime, setStartTime] = useState("08:00");
+  const [endTime, setEndTime] = useState("20:00");
+
+  useEffect(() => {
+    const raw = String(value || "").trim();
+    if (!raw) return;
+    // Sync times if present (e.g. "8:00 AM – 8:00 PM")
+    const timeMatches = Array.from(raw.matchAll(/(\d{1,2}):(\d{2})\s*(AM|PM)/gi));
+    if (timeMatches.length >= 2) {
+      setStartTime(to24Hour(timeMatches[0][1], timeMatches[0][2], timeMatches[0][3]));
+      setEndTime(to24Hour(timeMatches[1][1], timeMatches[1][2], timeMatches[1][3]));
+    }
+    if (/daily/i.test(raw)) {
+      setOpenDays([...SCHEDULE_DAYS]);
+    } else if (/mon\s*[–-]\s*sat/i.test(raw)) {
+      setOpenDays(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    } else if (/sat\s*[–-]\s*thu/i.test(raw)) {
+      setOpenDays(["Sat", "Sun", "Mon", "Tue", "Wed", "Thu"]);
+    } else if (/mon\s*[–-]\s*fri/i.test(raw)) {
+      setOpenDays(["Mon", "Tue", "Wed", "Thu", "Fri"]);
+    } else {
+      const closedMatch = raw.match(/\(([^)]+)\s+closed\)/i);
+      if (closedMatch) {
+        const closedStr = closedMatch[1].toLowerCase();
+        setOpenDays(SCHEDULE_DAYS.filter((d) => !closedStr.includes(d.toLowerCase())));
+      }
+    }
+  }, [value]);
+
+  const applySelection = (nextDays: string[], nextStart: string, nextEnd: string) => {
+    setOpenDays(nextDays);
+    setStartTime(nextStart);
+    setEndTime(nextEnd);
+    onChange(formatScheduleString(nextDays, nextStart, nextEnd));
+  };
+
+  const toggleDay = (day: string) => {
+    const nextDays = openDays.includes(day)
+      ? openDays.filter((d) => d !== day)
+      : SCHEDULE_DAYS.filter((d) => d === day || openDays.includes(d));
+    applySelection(nextDays, startTime, endTime);
+  };
+
+  return (
+    <div
+      style={{
+        padding: "12px",
+        background: "#f8fafc",
+        border: "1px solid #e2e8f0",
+        borderRadius: "8px",
+        display: "flex",
+        flexDirection: "column",
+        gap: "10px",
+      }}
+    >
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+        {/* Day Pills */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", alignItems: "center" }}>
+          <span style={{ fontSize: "11px", fontWeight: 600, color: "#52647f", marginRight: "4px" }}>Open Days:</span>
+          {SCHEDULE_DAYS.map((day) => {
+            const active = openDays.includes(day);
+            return (
+              <button
+                key={day}
+                type="button"
+                onClick={() => toggleDay(day)}
+                style={{
+                  padding: "4px 9px",
+                  borderRadius: "6px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  border: active ? "1px solid #ff631c" : "1px solid #cbd5e1",
+                  background: active ? "#ff631c" : "#ffffff",
+                  color: active ? "#ffffff" : "#475569",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                {day}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Time Pickers & Presets */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", color: "#475569", fontWeight: 600 }}>
+            <span>From:</span>
+            <input
+              type="time"
+              value={startTime}
+              onChange={(e) => applySelection(openDays, e.target.value, endTime)}
+              style={{
+                height: "30px",
+                padding: "0 6px",
+                border: "1px solid #cbd5e1",
+                borderRadius: "5px",
+                fontSize: "11.5px",
+                background: "#ffffff",
+                color: "#0f172a",
+              }}
+            />
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px", color: "#475569", fontWeight: 600 }}>
+            <span>To:</span>
+            <input
+              type="time"
+              value={endTime}
+              onChange={(e) => applySelection(openDays, startTime, e.target.value)}
+              style={{
+                height: "30px",
+                padding: "0 6px",
+                border: "1px solid #cbd5e1",
+                borderRadius: "5px",
+                fontSize: "11.5px",
+                background: "#ffffff",
+                color: "#0f172a",
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => applySelection([...SCHEDULE_DAYS], "00:00", "23:59")}
+            style={{
+              padding: "4px 8px",
+              borderRadius: "5px",
+              border: "1px solid #cbd5e1",
+              background: "#ffffff",
+              color: "#334155",
+              fontSize: "10.5px",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            All Days
+          </button>
+        </div>
+      </div>
+
+      {/* Editable Custom Text Input */}
+      <div>
+        <label style={{ display: "block", fontSize: "10.5px", fontWeight: 600, color: "#64748b", marginBottom: "4px" }}>
+          Schedule Display / Custom Text (Auto-updates from selection above, or type your own)
+        </label>
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="e.g. Sat – Thu: 8:00 AM – 8:00 PM (Fri Closed) or Custom schedule"
+          style={{
+            width: "100%",
+            height: "36px",
+            padding: "0 10px",
+            border: "1px solid #dfe5ee",
+            borderRadius: "6px",
+            fontSize: "12.5px",
+            color: "#1e293b",
+            background: "#ffffff",
+            outline: "none",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
 export interface GarageSettings {
   // Workshop Profile
   garageName: string;
@@ -1486,24 +1706,13 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
                 />
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "5px" }}>
-                  Operating Schedule / Working Hours
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#52647f", marginBottom: "6px" }}>
+                  Operating Schedule / Working Hours (Select Days &amp; Time or Type Custom)
                 </label>
-                <input
-                  type="text"
+                <ScheduleBuilderControl
                   value={settings.operatingHours}
-                  onChange={(e) => handleChange("operatingHours", e.target.value)}
-                  style={{
-                    width: "100%",
-                    height: "36px",
-                    padding: "0 10px",
-                    border: "1px solid #dfe5ee",
-                    borderRadius: "6px",
-                    fontSize: "12.5px",
-                    color: "#1e293b",
-                    outline: "none",
-                  }}
+                  onChange={(val) => handleChange("operatingHours", val)}
                 />
               </div>
 
@@ -2665,9 +2874,9 @@ export function SettingsView({ notify }: { notify: (msg: string) => void }) {
               <div style={{ padding: "12px", background: "#f8fafc", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
                 <span style={{ fontSize: "11px", color: "#64748b" }}>Application Version</span>
                 <strong style={{ display: "block", fontSize: "16px", color: "#0f172a", marginTop: "2px" }}>
-                  Vertexia Garage CRM — Version 2.0
+                  Vertexia Garage CRM Suite — Version 2.0.2
                 </strong>
-                <span style={{ fontSize: "10px", color: "#64748b" }}>Publisher: Vertexia (v2.0.0)</span>
+                <span style={{ fontSize: "10px", color: "#64748b" }}>Publisher: Vertexia (v2.0.2)</span>
               </div>
             </div>
           </div>

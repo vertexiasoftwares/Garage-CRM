@@ -27,8 +27,8 @@ namespace VertexiaGarageCrmBrowser
                     if (string.IsNullOrEmpty(nodeExe))
                     {
                         MessageBox.Show(
-                            "Bundled Node.js runtime (engine\\node.exe) was not found.\nPlease reinstall Vertexia Garage CRM Browser.",
-                            "Vertexia Garage CRM",
+                            "Bundled Node.js runtime (engine\\node.exe) was not found.\nPlease reinstall Vertexia Garage CRM Suite.",
+                            "Vertexia Garage CRM Suite",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error
                         );
@@ -38,8 +38,8 @@ namespace VertexiaGarageCrmBrowser
                     if (!File.Exists(serverJs))
                     {
                         MessageBox.Show(
-                            "Browser server script (launcher\\lanServer.cjs) was not found.\nPlease reinstall Vertexia Garage CRM Browser.",
-                            "Vertexia Garage CRM",
+                            "Server script (launcher\\lanServer.cjs) was not found.\nPlease reinstall Vertexia Garage CRM Suite.",
+                            "Vertexia Garage CRM Suite",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error
                         );

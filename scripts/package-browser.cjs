@@ -7,7 +7,7 @@ const distDir = path.join(rootDir, 'dist');
 const releaseDir = path.join(rootDir, 'browser-release');
 const issPath = path.join(rootDir, 'GarageCRM_Browser_Setup.iss');
 const pkg = require(path.join(rootDir, 'package.json'));
-const outInstaller = path.join(rootDir, 'dist-installer', `Vertexia-Garage-CRM-Browser-${pkg.version}-Setup.exe`);
+const outInstaller = path.join(rootDir, 'dist-installer', `Vertexia-Garage-CRM-Suite-${pkg.version}-Setup.exe`);
 
 function runChecked(cmd, args, label) {
   console.log(`\n[BROWSER PACKAGE] ${label}...`);
@@ -116,7 +116,7 @@ function main() {
   const browserAppConfig = {
     apiUrl: 'https://garage-crm-dqk8.vercel.app/api',
     port: 8080,
-    description: 'Vertexia Garage CRM Browser Edition Configuration',
+    description: 'Vertexia Garage CRM Suite Configuration',
   };
   fs.writeFileSync(
     path.join(releaseDir, 'app-config.json'),
@@ -127,7 +127,7 @@ function main() {
   const fallbackBat = [
     '@echo off',
     'setlocal',
-    'title Vertexia Garage CRM - Browser Server',
+    'title Vertexia Garage CRM Suite',
     'cd /d "%~dp0"',
     'if exist "engine\\node.exe" (',
     '  "engine\\node.exe" "launcher\\lanServer.cjs"',
@@ -137,17 +137,17 @@ function main() {
     'pause',
     '',
   ].join('\r\n');
-  fs.writeFileSync(path.join(releaseDir, 'Garage CRM Browser Launcher.bat'), fallbackBat, 'utf8');
+  fs.writeFileSync(path.join(releaseDir, 'Garage CRM Launcher.bat'), fallbackBat, 'utf8');
 
   // 6. Locate installed Node.js runtime and bundle node.exe
   const nodeExe = findNodeExecutable();
   console.log(`[BROWSER PACKAGE] Step 6/8: Bundling Node.js runtime from ${nodeExe}...`);
   fs.copyFileSync(nodeExe, path.join(releaseDir, 'engine', 'node.exe'));
 
-  // 7. Compile scripts/BrowserLauncher.cs into Browser Edition launcher exe
+  // 7. Compile scripts/BrowserLauncher.cs into Vertexia Garage CRM Suite.exe
   const cscExe = findCscExecutable();
   const launcherCs = path.join(rootDir, 'scripts', 'BrowserLauncher.cs');
-  const launcherExe = path.join(releaseDir, 'Vertexia Garage CRM.exe');
+  const launcherExe = path.join(releaseDir, 'Vertexia Garage CRM Suite.exe');
   runChecked(
     cscExe,
     [
@@ -158,7 +158,7 @@ function main() {
       '/r:System.Windows.Forms.dll',
       launcherCs,
     ],
-    'Step 7/8: Compiling scripts/BrowserLauncher.cs into Vertexia Garage CRM.exe'
+    'Step 7/8: Compiling scripts/BrowserLauncher.cs into Vertexia Garage CRM Suite.exe'
   );
 
   // 8. Run Inno Setup compiler using GarageCRM_Browser_Setup.iss
@@ -166,7 +166,7 @@ function main() {
   runChecked(
     isccExe,
     [issPath],
-    'Step 8/8: Building Browser Edition installer with Inno Setup 7'
+    'Step 8/8: Building Vertexia Garage CRM Suite installer with Inno Setup 7'
   );
 
   if (!fs.existsSync(outInstaller)) {
